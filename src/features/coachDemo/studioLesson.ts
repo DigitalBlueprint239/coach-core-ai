@@ -11,7 +11,7 @@ import {readInstall} from '../playbook2/v4/useInstall';
 
 const KEY='coach-core.demo.practice-moments.1';
 export type Moment={
-  play:PlayDocV4; source?:DraftRef; pause:Pause; engine:string;
+  play:PlayDocV4; source?:DraftRef; pause:Pause; engine:string; staffVersion?:number;
   event:string; job:string; position:string; period:number; recipient:number;
   objective:string; question:string; observation:string; approved:boolean;
 };
@@ -29,7 +29,8 @@ export function prepare(play:PlayDocV4,pause:Pause,selected:number,source=draftR
   const assist=model.finish?.assist;
   const event=assist&&pause.time>=assist.arrived&&mark?.label==='Contact'?'Support':mark?.label??'Pre-snap';
   const roster=eligible(position);
-  return {play,source,pause,position,event,engine:ENGINE,period:3,
+  // Pin the rulebook behind this exact snapshot, just as we pin the play revision.
+  return {play,source,pause,position,event,engine:ENGINE,staffVersion:readInstall(play).staff.version,period:3,
     recipient:(roster.find(p=>p[0]===selected)??roster[0])[0],
     job:[job.title,job.detail!==job.title&&job.detail].filter(Boolean).join(' · '),
     objective:'Walk through the '+position+' assignment and name the first landmark.',
@@ -37,6 +38,8 @@ export function prepare(play:PlayDocV4,pause:Pause,selected:number,source=draftR
 }
 export function statusOf(m:Moment){
   if(m.engine!==ENGINE)return 'The rehearsal engine changed. Review this moment again.';
+  if(m.staffVersion!==undefined&&m.staffVersion!==readInstall(m.play).staff.version)
+    return 'Review needed. This moment uses Staff v'+m.staffVersion+'. Pin a new moment to use the current calls.';
   if(!m.source)return '';
   const current=readDraft(m.source.id);
   if(!current)return 'Source unavailable. The saved moment stays pinned.';
@@ -74,6 +77,7 @@ export function restoreMoments():Moment[]{
   for(const m of rows){
     if(validatePlayDocV4(m.play).length||m.play.teamId!=='local-example'||m.play.createdBy||
       m.play.players.some(p=>p.rosterRef)||!Object.hasOwn(cameraNames,m.pause.camera)||
+      (m.staffVersion!==undefined&&(!Number.isSafeInteger(m.staffVersion)||m.staffVersion<1))||
       typeof m.approved!=='boolean'||typeof m.engine!=='string'||!Number.isFinite(m.pause.time)||
       m.pause.time< -1||m.pause.time>60||!Number.isInteger(m.period)||!stations[m.period]||
       !m.play.players.some(p=>p.id===m.pause.selected&&p.role===m.position)||

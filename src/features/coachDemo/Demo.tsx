@@ -1,3 +1,4 @@
+import {clearDemoStaff} from '../playbook2/v4/staffStorage';
 import {readInstall} from '../playbook2/v4/useInstall';
 import React,{useEffect,useRef,useState} from 'react';
 import {House,ArrowRight,ArrowLeft,BookOpen,CalendarDays,ClipboardCheck,Clapperboard,MapPin,Printer,RotateCcw,UsersRound} from 'lucide-react';
@@ -222,11 +223,11 @@ export function Demo({trial}:{trial?:TrialView}={}){
       </footer>
     </main>
     {coach&&screen==='Practice'&&<FieldSheet day={day}><PrintedMoments rows={moments}/></FieldSheet>}
-    {team&&<RehearsalDialog staffControls={coach} cinema initialFit simple read={demoRead(team)} play={team} pinError={pinError} onPin={coach&&!trial?addMoment:undefined} context={draftRef(team)||openAt.source?'Local draft':'Playbook'} initialCamera="broadcast"
+    {team&&<RehearsalDialog staffControls={coach&&!trial} cinema initialFit simple read={demoRead(team)} play={team} pinError={pinError} onPin={coach&&!trial?addMoment:undefined} context={draftRef(team)||openAt.source?'Local draft':'Playbook'} initialCamera="broadcast"
       resume={openAt.resume} initialTime={openAt.time} initialPlayer={openAt.selected??team.players.find(p=>p.role==='QB')?.id} menuLabel="Back to play" onClose={()=>showTeam(undefined)}/>}
     <dialog ref={reset} aria-label="Reset the sample practice" className="hub-reset"><h2>Reset this demo?</h2>
-      <p>This clears changes for all nine roles, including local film and notes in this tab.</p>
+      <p>This clears changes for all nine roles, including local film and notes in this tab and demo Staff Rulebooks saved in this browser.</p>
       <div className="hub-line"><button onClick={()=>reset.current?.close()}>Cancel</button>
-        <button className="hub-primary" onClick={()=>{reset.current?.close();change(freshDay());update(freshDesk());library.reset();clearDrafts();blocked(false);saveCards([]);report('');restart(s=>s+1);switchTo('Coach','Home');}}>Reset practice</button></div></dialog>
+        <button className="hub-primary" onClick={()=>{reset.current?.close();const cleared=clearDemoStaff();change(freshDay());update(freshDesk());library.reset();clearDrafts();blocked(false);saveCards([]);report(cleared?'':'Browser storage is blocked. Saved rulebooks may remain.');restart(s=>s+1);switchTo('Coach','Home');}}>Reset practice</button></div></dialog>
   </div>;
 }

@@ -45,7 +45,7 @@ export function PrintActions({ play, format, choose, print, demo }: {
 
 /** The print DOM enforces the same gate as the toolbar, including Ctrl+P. */
 export function PrintOutput({ format, ...props }: CardProps & { format: PrintFormat }) {
-  const { reason, projected: play, badge } = useOutput(props.play, format);
+  const { reason, projected: play, badge, staff } = useOutput(props.play, format);
   const { latestRevision, draft, teamName } = props;
   const { qb, zone } = inspectPlayV4(play);
   return <div className="pb4-print" aria-hidden="true">
@@ -55,7 +55,7 @@ export function PrintOutput({ format, ...props }: CardProps & { format: PrintFor
         <h2>{play.name}</h2>
         <p>{play.formation.name} · strength {play.formation.strength} · {play.ball.hash} hash</p>
         {format === 'scout' && <FieldSheetV4 play={play} readOrder={qb.orderedIds} zone={zone} readOnly/>}
-        <PlayStamp play={play} badge={badge} latestRevision={latestRevision}/>
+        <PlayStamp play={play} staffVersion={staff.version} badge={badge} latestRevision={latestRevision}/>
       </article>}
   </div>;
 }

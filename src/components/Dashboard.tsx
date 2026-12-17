@@ -1,3 +1,4 @@
+import { StaffAccount } from '../features/playbook2/v4/staffStorage';
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleUserRound, ClipboardList, LayoutDashboard, ListChecks, LogOut, NotebookPen, UsersRound } from 'lucide-react';
 import './dashboard.css';
@@ -110,6 +111,7 @@ const Dashboard: React.FC = () => {
 
       <LegacyOfflineDataNotice />
 
+      <StaffAccount.Provider value={user.uid}>
       <main className="cc-width cc-main" aria-label={tabs.find(tab => tab.id === activeTab)?.name}>
         {activeTab === 'overview' && (
           <section className="cc-overview">
@@ -160,6 +162,7 @@ const Dashboard: React.FC = () => {
           </ErrorBoundary>
         )}
       </main>
+      </StaffAccount.Provider>
     </div>
   );
 };

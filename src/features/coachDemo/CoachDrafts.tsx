@@ -1,3 +1,6 @@
+import { useTeamProfile } from '../playbook2/v4/staffStorage';
+import { HashPicker, SplitNote, StaffPanel } from '../playbook2/v4/StaffPanel';
+import { setJurisdiction } from '../../football-core/profileEdits';
 import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Copy, Download, FlipHorizontal2, PencilLine, Redo2, Undo2, X } from 'lucide-react';
@@ -36,6 +39,7 @@ function library() {
 }
 
 export function CoachDrafts({ play, rehearse }: Props) {
+  const defaults = useTeamProfile(play.teamId);
   const [shelf, refresh] = useState(library);
   const [start, open] = useState<Start>();
   const last = useRef<(DraftRef & { selected?: string }) | undefined>(undefined);
@@ -49,7 +53,7 @@ export function CoachDrafts({ play, rehearse }: Props) {
     else refresh(library());
   }
   return <div className="draft-launch">
-    <button type="button" aria-haspopup="dialog" onClick={() => open(copyOf(play, play.install?.id ?? play.concept?.id ?? 'example'))}>
+    <button type="button" aria-haspopup="dialog" onClick={() => open(copyOf(defaults.id ? setJurisdiction(play, defaults.id) : play, play.install?.id ?? play.concept?.id ?? 'example'))}>
       <PencilLine aria-hidden size={17}/> Edit a copy
     </button>
     {!!shelf.rows.length && <button type="button" aria-haspopup="dialog" onClick={resume}>My plays ({shelf.rows.length})</button>}
@@ -217,6 +221,8 @@ function Editor({ start, rows, done }: {
     </div>
     <div className="draft-body">
       <span>{install.badge}</span>
+      <SplitNote play={play}/>
+      <StaffPanel play={play} edit={edit}/>
       <InstallNotice play={play}/>
       <DemoPrintCards play={play} draft={!saved} latestRevision={history.find(r => r.id === ref?.id)?.revisions.length}/>
       <div className="draft-meta">
@@ -242,6 +248,7 @@ function Editor({ start, rows, done }: {
           <p>Drag a player or route point. Arrow keys move it half a yard.</p>
         </div>
         <div className="draft-settings">
+          <label htmlFor={title+'-spot'}>Ball spot<HashPicker id={title+'-spot'} play={play} edit={edit}/></label>
           <PlayerEdits play={play} id={id} choose={choose} edit={edit}/>
           <label>Defense
             <select value={play.defense?.coverageId} onChange={e => {
@@ -279,7 +286,7 @@ function Editor({ start, rows, done }: {
     <div className="draft-foot">
       <div aria-live="polite">
         {message || reason || (older && !saved ? 'Duplicate to keep these edits as a new play.' : guidance)
-          || (saved ? 'Saved in this tab only.' : 'Saves in this tab only. The example stays unchanged.')}
+          || (saved ? 'Play saved in this tab. Rulebook saved separately.' : 'Play copies stay in this tab. Team calls stay in this browser.')}
       </div>
       <button type="button" className={!saved ? 'draft-cta' : ''} disabled={!!reason || saved || !!older} onClick={save}>Save play</button>
       <button type="button" className={saved ? 'draft-cta' : ''} disabled={!canRun} onClick={() => close(true)}>

@@ -81,6 +81,16 @@ describe('one clock, separate scenarios and lessons',()=>{
     expect(latest.job).toContain('SAM inside');
   });
 
+  it('retains the captured rulebook version on a moment and requires review before a fresh approval',()=>{
+    const m=prepare(base,pause,12);
+    expect(m.staffVersion).toBe(1);
+    const other={...m,staffVersion:2};
+    expect(statusOf(other)).toContain('Staff v2');
+    expect(approve(other,'Coach').approved).toBe(false);
+    saveMoments([other]);
+    expect(restoreMoments()[0].staffVersion).toBe(2);
+  });
+
   it('pins the approved version and exposes only the intended card',()=>{
     const p=duplicatePlayDocV4({...base,notes:'staff strategy'},'slant-flat','Test play');
     const ref=saveDraft(p,{kind:'new'}),saved=readDraft(ref.id)!;

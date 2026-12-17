@@ -1,3 +1,4 @@
+import { applyTerminology } from '../../../football-core/terminology';
 // A one-page play card for printing (or "Save as PDF" in the browser's print dialog). It is built from the same
 // stored document and the same field component as the editor, so the paper matches the screen.
 import React from 'react';
@@ -12,13 +13,17 @@ import { PlayStamp } from './PlayStamp';
 
 export type CardProps = { play: PlayDocV4; teamName: string; draft?: boolean; latestRevision?: number };
 export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, latestRevision }) => {
-  const { projected: play, badge } = useInstall(source);
+  const { projected: play, badge, staff, jurisdiction } = useInstall(source);
   const { qb, zone, findings, protection } = inspectPlayV4(play);
   const answer = hotAnswer(play,qb);
   const adjusted = play.defense?.rotation || play.defense?.pressureIds?.length;
   const system = !!(play.install || protection || adjusted || play.releases?.length);
   const all = coachingRows(play, zone);
   const rows = all.filter(row => row.text);
+  const roleLabel = (label: string) => {
+    const term = applyTerminology(label,staff,jurisdiction.season,'offense');
+    return label === term ? label : label + ' · ' + term;
+  };
   const gaps = qb.kind === 'none' ? [] : protectionGaps(play);
   const missing = all.filter((row, i) => !row.primary && !(qb.kind !== 'none' &&
     (play.players[i].role === 'QB' || gaps.some(role => role === play.players[i].role))));
@@ -60,8 +65,8 @@ export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, l
           )}
           {rows.map(row => (
             <tr key={row.id}>
-              <th scope="row">{row.label}</th>
-              <td>{row.open ? <strong>{row.text}</strong> : row.text}</td>
+              <th scope="row">{roleLabel(row.label)}</th>
+              <td>{row.open ? <strong>{row.text}</strong> : applyTerminology(row.text,staff,jurisdiction.season,'defense')}</td>
             </tr>
           ))}
         </tbody>
@@ -87,7 +92,7 @@ export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, l
         </section>
       )}
       {play.tags.length > 0 && <p className="pb4-card-meta">Tags: {play.tags.join(', ')}</p>}
-      <PlayStamp play={play} badge={badge} latestRevision={latestRevision} />
+      <PlayStamp play={play} staffVersion={staff.version} badge={badge} latestRevision={latestRevision} />
     </article>
   );
 };

@@ -26,7 +26,7 @@ vi.mock('../scene/FieldScene', () => ({
 }));
 
 // Run the existing transport and motion assertions against an actual staff install.
-afterEach(() => sessionStorage.clear());
+afterEach(() => { sessionStorage.clear(); localStorage.clear(); });
 function draft() {
   const play = newZoneRehearsal('team');
   for (const id of ['center-to-mike', 'backside-tackle-to-will', 'unblocked-by-design']) {

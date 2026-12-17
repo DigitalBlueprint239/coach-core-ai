@@ -1,64 +1,61 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useSyncExternalStore } from 'react';
 import type { PlayDocV4 } from '../../../football-core/playDocumentV4';
 import { STATUS_BADGE } from '../../../football-core/verification';
 import { installCheck, isPaused, resolveStaffPlay, type GateFinding, type Output } from '../../../football-core/installCheck';
 import { jurisdictionForPlay } from '../../../football-core/jurisdiction';
-import { answerGate, createStaffRulebook, exportStaffRulebook, importStaffRulebook } from '../../../football-core/staffRulebook';
+import { answerGate, createStaffRulebook, exportStaffRulebook, importStaffRulebook,
+  setStaffDecision, restoreStaffRulebook, type StaffRulebook } from '../../../football-core/staffRulebook';
+import { StaffAccount, bookKey, readStored, subscribeStaff, writeStored } from './staffStorage';
 
-// This rehearsal notebook is private to the current tab. No network or team write.
-const changed = 'coachcore:install-changed';
-function subscribe(notify: () => void) {
-  window.addEventListener(changed, notify);
-  return () => window.removeEventListener(changed, notify);
-}
-function keyFor(play: PlayDocV4) {
-  return 'cc.staff.v1.' + JSON.stringify([play.teamId, jurisdictionForPlay(play).id]);
-}
-function snapshot(play: PlayDocV4) {
-  try { return window.sessionStorage.getItem(keyFor(play)); } catch { return null; }
-}
-function staffFor(play: PlayDocV4, raw: string | null) {
+function resolveInstall(play: PlayDocV4, key: string, raw: string | null) {
   const jurisdiction = jurisdictionForPlay(play);
-  if (raw) {
-    try {
-      const rb = importStaffRulebook(raw);
-      if (rb.teamId === play.teamId && rb.jurisdictionId === jurisdiction.id) return rb;
-    } catch { /* Invalid or incompatible choices must be answered again. */ }
+  const scope = {teamId: play.teamId, jurisdictionId: jurisdiction.id};
+  let staff = createStaffRulebook(scope.teamId, scope.jurisdictionId);
+  let damaged = false;
+  if (raw !== null) {
+    try { staff = importStaffRulebook(raw, scope); }
+    catch { damaged = true; }
   }
-  return createStaffRulebook(play.teamId, jurisdiction.id);
-}
-function save(play: PlayDocV4, data: string) {
-  try {
-    window.sessionStorage.setItem(keyFor(play), data);
-    window.dispatchEvent(new Event(changed));
-    return true;
-  } catch { return false; }
-}
-export function readInstall(play: PlayDocV4, raw = snapshot(play)) {
-  const staff = staffFor(play, raw);
-  const check = installCheck(play, { staff, jurisdiction: jurisdictionForPlay(play) });
-  const projected = resolveStaffPlay(play, staff);
+  const check = installCheck(play, { staff, jurisdiction });
+  if (damaged) check.findings.unshift({
+    gate: 'G-variation-undecided', playerIds: [],
+    message: 'The saved Staff Rulebook could not be validated.',
+    question: 'Restore a matching rulebook or clear the damaged copy in Staff Rulebook.',
+    pauses: ['3d', 'player-check', 'print', 'wristband', 'belt-card'],
+  });
+  const projected = resolveStaffPlay(play, staff, jurisdiction);
+  function commit(next: StaffRulebook, restoring = false) {
+    if (raw !== readStored(key) || (damaged && !restoring) || next.version <= staff.version ||
+        next.teamId !== scope.teamId || next.jurisdictionId !== scope.jurisdictionId) return false;
+    const data = exportStaffRulebook(next);
+    importStaffRulebook(data, scope);
+    return writeStored(key, data);
+  }
   return {
-    check, staff, projected, badge: STATUS_BADGE[check.weakest],
-    paused: (output: Output) => output !== '2d' && (check.weakest === 'rejected' || isPaused(check, output)),
+    check, staff, projected, jurisdiction, badge: STATUS_BADGE[check.weakest], damaged,
+    saved: raw !== null && !damaged,
+    paused: (output: Output) => isPaused(check, output),
     answer(finding: GateFinding, option: string) {
-      if (!check.findings.includes(finding) || !finding.options?.includes(option) || raw !== snapshot(play)) return false;
-      const next = answerGate(staff, finding, option);
-      return next !== staff && save(play, exportStaffRulebook(next));
+      if (!check.findings.includes(finding) || !finding.options?.includes(option)) return false;
+      return commit(answerGate(staff, finding, option));
     },
-    reconsider(nodeId: string) {
-      if (!Object.hasOwn(staff.decisions, nodeId) || raw !== snapshot(play)) return false;
-      const decisions = { ...staff.decisions };
-      delete decisions[nodeId];
-      const version = staff.version + 1;
-      return save(play, exportStaffRulebook({ ...staff, decisions, version, id: 'staff-' + staff.teamId + '@' + version }));
-    },
+    reconsider: (nodeId: string) => Object.hasOwn(staff.decisions,nodeId) && commit(setStaffDecision(staff,nodeId)),
+    saveBook: (next: StaffRulebook) => commit(next),
+    restore: (json: string) => commit(restoreStaffRulebook(staff,json), true),
+    clearDamaged: () => damaged && raw === readStored(key) && writeStored(key, null),
   };
+}
+
+export function readInstall(play: PlayDocV4, account: string | null = null) {
+  const key = bookKey(account, play.teamId, play.ruleProfileId);
+  return resolveInstall(play, key, readStored(key));
 }
 
 export function useInstall(play: PlayDocV4): ReturnType<typeof readInstall>;
 export function useInstall(play?: PlayDocV4): ReturnType<typeof readInstall> | undefined;
 export function useInstall(play?: PlayDocV4) {
-  const raw = useSyncExternalStore(subscribe, () => play ? snapshot(play) : null, () => null);
-  return useMemo(() => play && readInstall(play, raw), [play, raw]);
+  const account = useContext(StaffAccount);
+  const key = play && bookKey(account, play.teamId, play.ruleProfileId);
+  const raw = useSyncExternalStore(subscribeStaff, () => key ? readStored(key) : null, () => null);
+  return useMemo(() => play && key ? resolveInstall(play, key, raw) : undefined, [play, key, raw]);
 }

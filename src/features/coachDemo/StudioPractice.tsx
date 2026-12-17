@@ -74,6 +74,6 @@ function PrintedMoment({m}:{m:Moment}){
     <h2>{stations[m.period]} · {group(m.position)} walkthrough</h2>
     <p>{summary(m)} · {coverName(m.play)} · {m.pause.teaching?'Assignment example':'Rule-based example'} · {m.approved?'Approved':'Staff draft'}</p>
     <p>{m.objective} {m.question} {m.job}</p>
-    <PlayStamp play={m.play} badge={badge} latestRevision={latest}/>
+    <PlayStamp play={m.play} staffVersion={m.staffVersion} badge={badge} latestRevision={latest}/>
   </div>;
 }

@@ -1,3 +1,6 @@
+import { useTeamProfile } from './staffStorage';
+import { HashPicker, SplitNote, StaffPanel } from './StaffPanel';
+import { setJurisdiction } from '../../../football-core/profileEdits';
 // Smart Playbook editor on the canonical v4 play (docs/smart-playbook/SCHEMA_V4.md).
 // Behind REACT_APP_ENABLE_PLAYBOOK_V4. One play model throughout: every edit is a pure v4 operation addressed by
 // player id, the field draws resolved geometry, and saving goes through playStoreV4 (revision + history).
@@ -9,7 +12,7 @@ import { useTeam } from '../../../contexts/TeamContext';
 import type { PracticePlayFocus } from '../../../coach-workflow/practiceFocus';
 import { ArrowLeft, CalendarPlus, Copy, FileClock, FlipHorizontal2, HardDrive, Redo2, Save, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import {
-  ROUTES, addRoutePoint, assignRoute, buildTimeline, createPlayDocV4, describeAssignment, duplicatePlayDocV4, flipPlay, jobOf, motionOf, setBall,
+  ROUTES, addRoutePoint, assignRoute, buildTimeline, createPlayDocV4, describeAssignment, duplicatePlayDocV4, flipPlay, jobOf, motionOf,
   movePlayer, moveRoutePoint, playFromConceptV4, positionsAt, removeJob, removeRoutePoint, renamePlay, resolveGeometry, routeOf, setBlock,
   setAlignmentAxis, setDefense, setLabel, setMotion, setNotes, setOnLine, setProtect, setRouteDepth, setTags, snapYd,
 } from '../../../football-core';
@@ -211,6 +214,10 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
     setView('library');
   };
 
+  const defaultProfile = useTeamProfile(teamId);
+  // Only seed new documents. Never apply today's profile to restored drafts or saved revisions.
+  const forTeam = (drawing: PlayDocV4) => defaultProfile.id ? setJurisdiction(drawing, defaultProfile.id) : drawing;
+
   const startNew = () => {
     const formation = TEMPLATES.formations.find(f => f.id === newFormation);
     if (!formation) return;
@@ -220,16 +227,16 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
         setBanner({kind:'error',text:'Choose a concept that fits this formation.'});
         return;
       }
-      open(installed, {kind:'new'}, true);
+      open(forTeam(installed), {kind:'new'}, true);
       return;
     }
     const concept = TEMPLATES.concepts.find(c => c.id === newConcept);
     if (!concept) {
-      open(createPlayDocV4(teamId, formation), { kind: 'new' }, true);
+      open(forTeam(createPlayDocV4(teamId, formation)), { kind: 'new' }, true);
       return;
     }
     const { play: created, missing } = playFromConceptV4(teamId, concept, formation);
-    open(created, { kind: 'new' }, true);
+    open(forTeam(created), { kind: 'new' }, true);
     if (missing.length) setBanner({ kind: 'error', text: `${concept.name} needs a receiver this formation does not have (${missing.join(', ')}). Those assignments were left out.` });
   };
 
@@ -448,7 +455,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
               <option value="strong">Strong side</option><option value="weak">Weak side</option>
             </select>
             <button type="button" className="pb2-btn pb2-primary" onClick={() => {
-              open(newZoneRehearsal(teamId, side), { kind: 'new' }, true);
+              open(forTeam(newZoneRehearsal(teamId, side)), { kind: 'new' }, true);
               setRehearse(true);
             }}><Box size={18} />Try Inside Zone</button>
           </section>
@@ -537,14 +544,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
           <button type="button" className="pb2-btn" aria-label="Flip" title="Mirror the play" onClick={() => edit(flipPlay)}><FlipHorizontal2 size={18} /></button>
         </div>
         <div className="pb4-row pb4-defense">
-          <select className="pb2-select" aria-label="Ball hash" value={play.ball.hash} onChange={e => {
-            const hash = e.target.value as PlayDocV4['ball']['hash'];
-            edit(p => setBall(p, hash));
-          }}>
-            <option value="left">Left hash</option>
-            <option value="middle">Middle</option>
-            <option value="right">Right hash</option>
-          </select>
+          <HashPicker play={play} edit={edit}/>
           <label className="pb2-sr" htmlFor={`${ids}-def`}>Defense shown</label>
           <select
             id={`${ids}-def`}
@@ -576,6 +576,8 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
       </header>
 
       {banners}
+      <SplitNote play={play}/>
+      <StaffPanel play={play} edit={edit}/>
       <InstallNotice play={play}/>
       {rehearse && <RehearsalDialog play={play} initialPlayer={selected} initialTime={time ?? 0}
         context={dirty || source.kind === 'new' ? 'Unsaved draft' : 'Playbook · Rev ' + source.revision}

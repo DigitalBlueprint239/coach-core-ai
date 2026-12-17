@@ -22,6 +22,7 @@ describe('T-10 · revision-stamped staff outputs', () => {
     vi.setSystemTime(new Date(2026,11,17,0,30));
     fireEvent(window,new Event('beforeprint'));
     expect(stamp).toHaveTextContent('printed 2026-12-17');
+    expect(stamp).toHaveTextContent('Staff v1');
   });
   it('does not leak a paused play to browser print shortcuts or a disabled button',()=>{
     const zone=newZoneRehearsal('t1');

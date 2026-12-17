@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import type { PlayDocV4 } from '../../../football-core/playDocumentV4';
+import { RULE_NODES } from '../../../football-core/ruleNode';
 import { useInstall } from './useInstall';
 import './installNotice.css';
 
 export function InstallNotice({play, readOnly = false}: {play:PlayDocV4; readOnly?:boolean}) {
-  const {check, staff, paused, answer, reconsider} = useInstall(play);
+  const {check, staff, paused, answer, reconsider, damaged} = useInstall(play);
   const [failed, setFailed] = useState(false);
   if (check.weakest === 'rejected') return <p role="status">This look is unavailable.</p>;
   const decisions = Object.entries(staff.decisions);
@@ -17,17 +18,18 @@ export function InstallNotice({play, readOnly = false}: {play:PlayDocV4; readOnl
         <p>{finding.message}</p>
         <b>{finding.question}</b>
         {finding.options?.map(option => <button type="button" key={option}
-          onClick={() => setFailed(!answer(finding, option))}>{option}</button>)}
+          disabled={damaged} onClick={() => setFailed(!answer(finding, option))}>{option}</button>)}
       </div>)}
-      <small>Keep editing in 2D. Answers apply to this team in this tab.</small>
+      <small>Keep editing in 2D. Answers apply to this team and competition in this browser.</small>
     </>}
     {decisions.length > 0 && <details>
-      <summary>Team decisions in this tab ({decisions.length})</summary>
+      <summary>Saved team decisions ({decisions.length})</summary>
       {decisions.map(([id, choice]) => <div key={id}>
-        {id.split('@')[0].replaceAll('-', ' ')} · {'variationId' in choice ? choice.variationId.replaceAll('-', ' ') : 'Ask each time'}
+        {RULE_NODES[id]?.decisionPoint?.question ?? id} {'variationId' in choice
+          ? RULE_NODES[id]?.decisionPoint?.variations.find(v => v.id === choice.variationId)?.label : 'Ask each time'}
         <button type="button" onClick={() => setFailed(!reconsider(id))}>Reconsider</button>
       </div>)}
     </details>}
-    {failed && <p role="alert">This choice could not be saved. Check tab storage and try again.</p>}
+    {failed && <p role="alert">This choice was not saved. Check browser storage or reload the latest decisions.</p>}
   </section>;
 }

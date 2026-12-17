@@ -1,3 +1,4 @@
+import { labelFor } from '../../../football-core/terminology';
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, Box, ChevronLeft, ChevronRight, Eye, EyeOff, Focus, Maximize, Minimize,
@@ -661,7 +662,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
             {!ask && <section>
               <div className="ccr-kicker">Offense · {play.players.length}</div>
               <div className="ccr-roles">{play.players.map(p => <button type="button" key={p.id} aria-pressed={p.id === selected}
-                title={p.label || p.role} onClick={() => focus(p.id)}>{p.role}</button>)}</div>
+                title={p.label || p.role} onClick={() => focus(p.id)}>{p.label || labelFor(p.role,install.staff,install.jurisdiction.season,'offense')}</button>)}</div>
             </section>}
             {!quiz.active && !outcome && motion.available && <section className="ccr-assumption">
               <h4><LocateFixed size={16}/>{motion.enabled ? 'Illustrative response' : 'Saved defense'}</h4>

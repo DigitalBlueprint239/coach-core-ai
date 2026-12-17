@@ -1,3 +1,5 @@
+import { useInstall } from './useInstall';
+import { terminologyFor } from '../../../football-core/terminology';
 // The field for a v4 play. It draws only what `resolveGeometry` returns from the stored document: it never looks
 // at the route library or works out slots. Interaction is by player id.
 //
@@ -44,7 +46,7 @@ type DragStart = { kind: 'player'; id: PlayerId; at: Yards } | { kind: 'point'; 
 type Drag = DragStart & { startX: number; startY: number; moved: boolean };
 
 // Keep every player, route and drag coordinate relative to the ball. Move the field
-// and viewBox together so changing the hash never rewrites a stored route.
+// and viewBox together. Draw the resolved splits without altering stored route offsets.
 function sheetFor(play: PlayDocV4, geometry: ReturnType<typeof resolveGeometry>) {
   const { widthYd, hashFromCenterYd: hash } = FIELD_PROFILES[play.fieldProfileId];
   const center = hash * (play.ball.hash === 'left' ? 1 : play.ball.hash === 'right' ? -1 : 0);
@@ -66,6 +68,9 @@ function sheetFor(play: PlayDocV4, geometry: ReturnType<typeof resolveGeometry>)
 
 export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = [], zone, selected, onSelect, onMovePlayer, onMoveRoutePoint, positions, ball, readOnly }) => {
   const uid = useId().replace(/:/g, '');
+  const { staff, jurisdiction } = useInstall(play);
+  const offense = terminologyFor(staff, jurisdiction.season, 'offense');
+  const defense = terminologyFor(staff, jurisdiction.season, 'defense');
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const interactive = !readOnly && Boolean(onSelect || onMovePlayer || onMoveRoutePoint);
@@ -193,7 +198,7 @@ export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = []
             <g data-unblocked={d.role}>
               <circle r="9.5" fill="none" stroke="var(--pb-signal)" strokeWidth="2" strokeDasharray="4 2" />
               <text x="0" y="-13" fontSize="10" textAnchor="middle" fill="var(--pb-signal)" fontWeight="800">{d.role}</text>
-            </g> : <text className="pb2-def-label" {...defenderLabel(d.at)}>{defenderShort(d.role)}</text>}
+            </g> : <text className="pb2-def-label" {...defenderLabel(d.at)}>{defense[d.role]?.slice(0,5) || defenderShort(d.role)}</text>}
         </g>
       ))}
 
@@ -222,7 +227,7 @@ export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = []
       {/* Offense */}
       {geometry.players.map(p => {
         const stored = shown.players.find(sp => sp.id === p.id);
-        const label = stored?.label ?? p.role;
+        const label = stored?.label || offense[p.role] || p.role;
         const drawnAt = positions?.[p.id] ?? p.at;
         const job = jobOf(shown, p.id);
         const isSelected = selected === p.id;
