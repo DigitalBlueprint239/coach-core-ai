@@ -1,3 +1,4 @@
+import { reviewedFixture } from './reviewFixture';
 import { applyConcept, fullLibrary, isPublishable, publishedLibrary, validateFormation } from '..';
 import type { Source, Verification } from '..';
 
@@ -66,8 +67,30 @@ describe('content slice', () => {
     for (const m of pub.matchups) expect(isPublishable(m.verification, 'matchup')).toBe(true);
   });
 
-  it('the slice is usable: at least one verified formation, coverage and matchup reach coaches', () => {
-    const pub = publishedLibrary();
+  it('T-9b · keeps the six unreviewed examples out of the published catalog without deleting evidence', () => {
+    const pending = [
+      ...lib.formations.filter(f => ['doubles','trips-right'].includes(f.id)),
+      ...lib.coverages.filter(c => ['cover-2','cover-3'].includes(c.id)),
+      ...lib.concepts.filter(c => c.id === 'smash'),
+      ...lib.matchups.filter(m => m.concept === 'smash' && m.beats === 'cover-2'),
+    ];
+    expect(pending).toHaveLength(6);
+    for (const item of pending) {
+      expect(item.verification).toMatchObject({ status: 'draft', note: 'Sourced, not coach-reviewed (CS-A). Draft — Coach Verify.' });
+      expect(sourcesOf(item.verification).length).toBeGreaterThanOrEqual(2);
+    }
+    for (const v of allVerifications()) {
+      if (v.status === 'verified') expect(isPublishable(v, 'item')).toBe(true);
+    }
+    expect(publishedLibrary()).toEqual({ concepts: [], coverages: [], formations: [], fronts: [], matchups: [] });
+  });
+
+  it('publishes a usable slice once every dependency has evidence and review', () => {
+    const reviewed = structuredClone(fullLibrary());
+    for (const item of [...reviewed.formations, ...reviewed.coverages, ...reviewed.concepts, ...reviewed.matchups]) {
+      item.verification = reviewedFixture();
+    }
+    const pub = publishedLibrary(reviewed);
     const ready = pub.formations.length > 0 && pub.coverages.length > 0 && pub.matchups.length > 0;
     if (!ready) throw new Error('Content slice is not ready to show coaches: no verified formation, coverage or matchup.');
     expect(ready).toBe(true);

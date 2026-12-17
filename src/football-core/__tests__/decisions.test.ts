@@ -1,3 +1,4 @@
+import { reviewedFixture } from './reviewFixture';
 import { describe, expect, it } from 'vitest';
 import { applyDecisions, committedDecisions, draftQueue, fullLibrary, publishedLibrary, type ContentDecision } from '../library';
 import { recommend } from '../assistant';
@@ -8,7 +9,7 @@ const approve = (kind: ContentDecision['kind'], id: string): ContentDecision => 
 });
 
 describe('applyDecisions', () => {
-  it('an approve decision publishes a draft and keeps its sources', () => {
+  it('an approve decision keeps its sources and cannot publish a single-publisher draft', () => {
     const before = raw().concepts.find(c => c.id === 'flood')!;
     expect(publishedLibrary(raw()).concepts.some(c => c.id === 'flood')).toBe(false);
     const lib = applyDecisions(raw(), [approve('concept', 'flood')]);
@@ -19,12 +20,16 @@ describe('applyDecisions', () => {
       date: '2026-11-01',
       sources: before.verification.status === 'draft' ? before.verification.sources : [],
     });
-    expect(publishedLibrary(lib).concepts.some(c => c.id === 'flood')).toBe(true);
+    expect(publishedLibrary(lib).concepts.some(c => c.id === 'flood')).toBe(false);
     expect(draftQueue(lib).some(d => d.id === 'flood')).toBe(false);
   });
 
   it('an approved matchup reaches the assistant only with its concept and coverage published', () => {
-    const lib = applyDecisions(raw(), [approve('concept', 'flood'), approve('matchup', 'flood:cover-3')]);
+    const base = structuredClone(raw());
+    for (const { verification } of [...base.concepts, ...base.coverages, ...base.matchups]) {
+      if (verification.status === 'draft') verification.sources = reviewedFixture().sources;
+    }
+    const lib = applyDecisions(base, [approve('concept', 'flood'), approve('coverage', 'cover-3'), approve('matchup', 'flood:cover-3')]);
     const recs = recommend({ coverages: [{ id: 'cover-3', share: 1 }] }, { level: 'varsity' }, publishedLibrary(lib));
     expect(recs.map(r => r.concept.id)).toContain('flood');
   });
@@ -41,7 +46,8 @@ describe('applyDecisions', () => {
   });
 
   it('decisions for unknown or already-verified items are ignored', () => {
-    const base = raw();
+    const base = structuredClone(raw());
+    base.concepts.find(c => c.id === 'smash')!.verification = reviewedFixture();
     const lib = applyDecisions(base, [
       approve('concept', 'no-such-play'),
       { kind: 'concept', id: 'smash', decision: 'reject', reviewer: 'Owner', date: '2026-11-01', reason: 'x' },

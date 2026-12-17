@@ -73,7 +73,7 @@ export const PASS_CONCEPTS: Concept[] = [
       { focus: 'corner', text: 'He sits on the hitch: throw the corner.' },
       { focus: 'hitch', text: 'He drops with the corner: throw the hitch.' },
     ],
-    verification: { status: 'verified', sources: [GLAZIER_SMASH, WWTP_SMASH] },
+    verification: { status: 'draft', note: 'Sourced, not coach-reviewed (CS-A). Draft — Coach Verify.', sources: [GLAZIER_SMASH, WWTP_SMASH] },
   },
   {
     id: 'stick',

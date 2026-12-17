@@ -1,3 +1,4 @@
+import { reviewedFixture } from './reviewFixture';
 import { recommend } from '../assistant';
 import { MATCHUPS } from '../content/matchups';
 import type { Concept, Coverage, CoverageId, Library, Matchup, Source, Verification } from '../types';
@@ -5,8 +6,8 @@ import type { Concept, Coverage, CoverageId, Library, Matchup, Source, Verificat
 const src = (publisher: string): Source => ({
   title: `${publisher} clinic`, publisher, url: `https://example.org/${publisher}`, accessed: '2026-10-30', kind: 'association',
 });
-const ITEM_OK: Verification = { status: 'verified', sources: [src('A'), src('B')] };
-const MATCHUP_OK: Verification = { status: 'verified', sources: [src('A'), src('B'), src('C')] };
+const ITEM_OK = reviewedFixture();
+const MATCHUP_OK = reviewedFixture();
 
 const concept = (id: string, minLevel: Concept['minLevel']): Concept => ({
   id, name: id, minLevel, assignments: [], read: [{ focus: 'x', text: `read ${id}` }], verification: ITEM_OK,
@@ -77,9 +78,10 @@ describe('recommend', () => {
   it('never recommends draft, rejected or under-sourced content', () => {
     const opp = { coverages: [{ id: 'cover-3', share: 1 }] };
     const bad: Verification[] = [
-      { status: 'draft', sources: MATCHUP_OK.status === 'verified' ? MATCHUP_OK.sources : [], note: 'unconfirmed' },
+      { status: 'draft', sources: MATCHUP_OK.sources, note: 'unconfirmed' },
       { status: 'rejected', reviewer: 'Owner', date: '2026-10-30', reason: 'wrong' },
-      { status: 'verified', sources: [src('A'), src('B')] },
+      { ...MATCHUP_OK, sources: [src('A'), src('B')] },
+      { ...MATCHUP_OK, reviewerId: '' },
     ];
     for (const v of bad) {
       expect(recommend(opp, { level: 'jv' }, lib([matchup('Alpha', 'cover-3', v)]))).toEqual([]);
