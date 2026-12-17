@@ -15,7 +15,8 @@ import type { Evaluation, Finding } from './findings';
 import { INTERPRETATION_V1, knownRouteV1, resolveSlotsV1, routeOffsetsV1 } from './interpretations/v1';
 import { isLineSlot, type BlockRule, type ConceptFamily, type ProtectionRule, type RunTrack } from './model';
 import { validatePlayDocV3 } from './playDocument';
-import { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES } from './jurisdiction';
+import { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, validMotionTiming, type MotionTiming } from './jurisdiction';
+import { isStaffVariation } from './ruleNode';
 export { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, type FieldProfile } from './jurisdiction';
 import { DEFAULT_RULE_PROFILE, RULE_PROFILES } from './rules';
 import { LEVEL_ORDER } from './types';
@@ -69,7 +70,7 @@ export type AssignmentV4 =
   | { kind: 'run-track'; playerId: PlayerId; track: RunTrack }
   | { kind: 'block'; playerId: PlayerId; rule: BlockRule }
   | { kind: 'protect'; playerId: PlayerId; rule: ProtectionRule }
-  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId }
+  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId; timing?: MotionTiming }
   | { kind: 'read'; playerId: PlayerId; key: string; rule: string };
 
 export type ProvenanceV4 =
@@ -109,6 +110,8 @@ export type PlayDocV4 = {
     rotation?: CoverageId;
     pressureIds?: string[];
   };
+  /** Explicit staff choices apply only to this team and the stored competition. */
+  staffOverrides?: { teamId: string; jurisdictionId: string; choices: Record<string, string> };
   /** Optional staff calls. All references are to this revision's stable IDs. */
   install?: { id: string; version: 1 };
   protection?: { kind: 'full-slide' | 'half-slide' | 'big-on-big'; side: 'left' | 'right'; pointId?: string };
@@ -168,6 +171,7 @@ function assignmentProblem(a: unknown, ids: ReadonlySet<string>): string | null 
       return PROTECT_RULES.has(String(a.rule)) ? null : 'protection rule is not recognised';
     case 'motion':
       if (!MOTIONS.has(String(a.motion))) return 'motion is not recognised';
+      if (a.timing !== undefined && !validMotionTiming(a.timing)) return 'has invalid motion timing relative to the snap';
       return a.endsAtPlayerId === undefined || (typeof a.endsAtPlayerId === 'string' && ids.has(a.endsAtPlayerId)) ? null : 'motion ends at a player that is not in the play';
     case 'read':
       return isText(a.key, LIMITS.readChars) && isText(a.rule, LIMITS.readChars) ? null : 'read is malformed';
@@ -253,6 +257,12 @@ export function validatePlayDocV4(raw: unknown): string[] {
     }
   }
 
+  const overrides = raw.staffOverrides;
+  if (overrides !== undefined && (!isObj(overrides) || overrides.teamId !== raw.teamId ||
+      overrides.jurisdictionId !== raw.ruleProfileId || !isObj(overrides.choices) ||
+      Object.entries(overrides.choices).some(([nodeId, choice]) => !isStaffVariation(nodeId, choice)))) {
+    p.push('Staff choices must match the current team, jurisdiction and supported variations.');
+  }
   const { install, protection, releases, hot } = raw;
   if (install !== undefined && (!isObj(install) || !isText(install.id, 48) || !install.id || install.version !== 1))
     p.push('Unsupported pass installation.');

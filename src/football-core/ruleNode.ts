@@ -106,3 +106,9 @@ function freezeTree<T extends object>(value: T): Readonly<T> {
 export const RULE_NODES: Readonly<Record<string, FootballRuleNode>> = freezeTree(
   Object.fromEntries(nodes.map(node => [node.id, node])),
 );
+
+/** One vocabulary for the play editor, team books and imported choices. No fuzzy version matching. */
+export function isStaffVariation(nodeId: string, variationId: unknown): variationId is string {
+  return Object.hasOwn(RULE_NODES, nodeId) &&
+    !!RULE_NODES[nodeId].decisionPoint?.variations.some(v => v.id === variationId);
+}

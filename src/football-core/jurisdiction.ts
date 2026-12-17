@@ -191,6 +191,32 @@ export const FIELD_PROFILES: Readonly<Record<string, FieldProfile>> = Object.fre
   'ncaa-11@1': projectField('ncaa-11@1', 'College 11-player', 'ncaa-11@2026'),
 });
 
+// Project a rule profile to an existing drawing contract only if the actual
+// markings match. A smaller or unmarked field cannot borrow 11-player geometry.
+export function fieldForJurisdiction(profile: JurisdictionProfile): FieldProfile | undefined {
+  const field = profile.field;
+  return profile.playersPerSide === 11 ? Object.values(FIELD_PROFILES).find(candidate =>
+    (!field.markedAs || field.markedAs === candidate.id) &&
+    field.widthYd === candidate.widthYd && field.hashFromCenterYd === candidate.hashFromCenterYd) : undefined;
+}
+
+// Stored motion describes timing relative to the snap (t = 0). The existing
+// player marker is the snap location. Never infer a path or a speed from a label.
+export type MotionTiming = {
+  startsAt: number; endsAt: number;
+  inMotionAtSnap?: boolean; forwardAtSnap?: boolean;
+};
+export function validMotionTiming(value: unknown): value is MotionTiming {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const t = value as Partial<MotionTiming>;
+  return Object.keys(t).every(key => ['startsAt','endsAt','inMotionAtSnap','forwardAtSnap'].includes(key)) &&
+    typeof t.startsAt === 'number' && Number.isFinite(t.startsAt) &&
+    typeof t.endsAt === 'number' && Number.isFinite(t.endsAt) && t.startsAt < t.endsAt && t.endsAt <= 0 &&
+    (t.inMotionAtSnap === undefined || typeof t.inMotionAtSnap === 'boolean') &&
+    (!t.inMotionAtSnap || t.endsAt === 0) &&
+    (t.forwardAtSnap === undefined || (t.inMotionAtSnap === true && typeof t.forwardAtSnap === 'boolean'));
+}
+
 // Optional analyst input. A legacy 'motion' label alone supplies neither
 // a destination nor timing, so it cannot be treated as a completed shift.
 export type PreSnap = {
@@ -203,6 +229,18 @@ export type PreSnap = {
   }[];
 };
 
+export function storedPreSnap(play: PlayDocV4): PreSnap | undefined {
+  const moves: PreSnap['moves'] = [];
+  for (const a of play.assignments) {
+    if (a.kind !== 'motion' || !validMotionTiming(a.timing)) continue;
+    const mover = play.players.find(player => player.id === a.playerId);
+    if (mover) moves.push({
+      ...a.timing, playerId: mover.id, at: { ...mover.at }, onLine: mover.onLine,
+    });
+  }
+  if (moves.length) return { snapAt: 0, moves };
+}
+
 const stop = (ruleLocator: string, message: string, playerIds: string[] = [], defenderIds: string[] = []): GateFinding => ({
   gate: 'G-jurisdiction', ruleLocator, message,
   question: 'How will you adjust the call or confirm the applicable competition rules?',
@@ -212,14 +250,22 @@ const stop = (ruleLocator: string, message: string, playerIds: string[] = [], de
 
 function atSnap(play: PlayDocV4, profile: JurisdictionProfile, findings: GateFinding[], timeline?: PreSnap) {
   const moving = play.assignments.filter(a => a.kind === 'motion').map(a => a.playerId);
-  const missing = moving.filter(id => !timeline?.moves.some(m => m.playerId === id));
+  if (timeline !== undefined && (!Array.isArray(timeline?.moves) || !Number.isFinite(timeline.snapAt))) {
+    findings.push(stop('post-shift-recheck', 'Check the shift and snap times.', moving));
+    return play.players;
+  }
+  const missing = moving.filter(id => !timeline?.moves.some(m => m?.playerId === id) ||
+    moving.indexOf(id) !== moving.lastIndexOf(id));
   if (missing.length) findings.push(stop('post-shift-recheck', 'Confirm the final alignment and timing of the motion.', missing));
   if (!timeline?.moves.length) return play.players;
   const { snapAt, moves } = timeline;
   const known = new Set(play.players.map(p => p.id));
-  if (!Number.isFinite(snapAt) || moves.some(m => !known.has(m.playerId) || !Number.isFinite(m.startsAt) ||
+  if (moves.some(m => !m || !known.has(m.playerId) || !Number.isFinite(m.startsAt) ||
       !Number.isFinite(m.endsAt) || m.endsAt <= m.startsAt || m.endsAt > snapAt ||
-      !Number.isFinite(m.at.x) || !Number.isFinite(m.at.y) || (m.inMotionAtSnap && m.endsAt !== snapAt))) {
+      typeof m.onLine !== 'boolean' || !Number.isFinite(m.at?.x) || !Number.isFinite(m.at?.y) ||
+      (m.inMotionAtSnap !== undefined && typeof m.inMotionAtSnap !== 'boolean') ||
+      (m.forwardAtSnap !== undefined && typeof m.forwardAtSnap !== 'boolean') ||
+      (m.inMotionAtSnap && m.endsAt !== snapAt))) {
     findings.push(stop('post-shift-recheck', 'Confirm each mover, position and time at the snap.'));
     return play.players;
   }
@@ -267,17 +313,24 @@ function checkAlignment(players: PlayPlayerV4[], play: PlayDocV4, profile: Juris
     findings.push(stop('line-numbering', 'Confirm five linemen numbered 50–79 for an ordinary scrimmage snap.',
       onLine.map(p => p.id)));
   }
+  const missingNumbers: PlayPlayerV4[] = [];
   for (const route of play.assignments) {
     if (route.kind !== 'route') continue;
     const receiver = players.find(p => p.id === route.playerId);
     const status = receiver && playerEligibility(receiver, players, eligibility);
-    if (!receiver || status === 'unsupported') {
+    if (receiver && status === 'unsupported' && eligibility.numberingEnforced && receiver.jerseyNumber === undefined) {
+      missingNumbers.push(receiver);
+    } else if (!receiver || status === 'unsupported') {
       findings.push(stop('eligibility-unknown', 'Confirm the receiver’s number and position at the snap.', [route.playerId]));
     } else if (status === 'ineligible') {
       findings.push(restrictedNumber(receiver.jerseyNumber, eligibility)
-        ? stop('receiver-number', 'Check the number assigned to ' + receiver.role + '.', [receiver.id])
+        ? stop('receiver-number', receiver.role + ' wears #' + receiver.jerseyNumber + ', an ineligible receiver number in this profile.', [receiver.id])
         : stop('covered-receiver', receiver.role + ' is covered on the line at the snap.', [receiver.id]));
     }
+  }
+  if (missingNumbers.length) {
+    findings.push(stop('eligibility-unknown', 'Enter jersey numbers for ' +
+      missingNumbers.map(p => p.role).join(', ') + ' to check eligibility.', missingNumbers.map(p => p.id)));
   }
 }
 
@@ -288,6 +341,10 @@ function checkField(players: PlayPlayerV4[], play: PlayDocV4, profile: Jurisdict
   if (!field || !Object.hasOwn(FIELD_PROFILES, play.fieldProfileId) || (play.ball.hash !== 'middle' && field.hashFromCenterYd === null)) {
     findings.push(stop('field-profile', 'Confirm the field markings and ball spot for this format.'));
     return;
+  }
+  if (profile.id !== legacyId && profile.playersPerSide === 11 &&
+      fieldForJurisdiction(profile)?.id !== play.fieldProfileId) {
+    findings.push(stop('field-profile', 'The saved hash marks do not match the selected rules. Reapply this profile to refit the drawing.'));
   }
   const offset = (field.hashFromCenterYd ?? 0) * (play.ball.hash === 'left' ? -1 : play.ball.hash === 'right' ? 1 : 0);
   const outside = (x: number) => Math.abs(x + offset) >= field.widthYd / 2;
@@ -348,7 +405,7 @@ export function jurisdictionFindings(play: PlayDocV4, profile: JurisdictionProfi
     return [stop('unknown-profile', 'Select a supported jurisdiction before teaching.')];
   }
   const findings: GateFinding[] = [];
-  const players = atSnap(play, profile, findings, timeline);
+  const players = atSnap(play, profile, findings, timeline ?? storedPreSnap(play));
   checkAlignment(players, play, profile, findings);
   checkField(players, play, profile, findings);
   checkYouth(players, play, profile, findings);

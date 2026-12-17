@@ -1,4 +1,5 @@
 import { SPREAD_FORMATIONS } from './content/formations.spread';
+import { spreadSplits } from './receiverSplits';
 import { alignDefense } from './defense';
 import { FIELD_PROFILES, formationOf, LIMITS, type PlayDocV4 } from './playDocumentV4';
 import { ZONE_CLOCK } from './runGame';
@@ -25,7 +26,7 @@ function lineup(play: PlayDocV4) {
   const d = play.defense;
   if (play.concept?.id !== 'inside-zone@1' || play.concept.family !== 'run' ||
       play.formation.sourceId !== template.id || play.formation.personnel !== '10' ||
-      play.unresolved.length || play.ball.hash !== 'middle' ||
+      play.unresolved.length ||
       !d?.coverageId || !/^cover-[1-4]$/.test(d.coverageId) || d.frontId !== '43-over' ||
       d.rotation || d.pressureIds?.length || play.players.length !== 11 || d.defenders.length !== 11 ||
       new Set(play.players.map(p => p.id)).size !== 11 || new Set(d.defenders.map(p => p.id)).size !== 11) return;
@@ -34,12 +35,11 @@ function lineup(play: PlayDocV4) {
   const dir = play.formation.strength === 'right' ? 1 : -1;
   const track = play.assignments.find(a => a.kind === 'run-track');
   if (offense.size !== 11 || track?.track.side !== 'strong' || track.playerId !== offense.get('RB')?.id) return;
+  if (!spreadSplits(play, FIELD_PROFILES[play.fieldProfileId], play.ball.hash)) return;
   for (const role of receivers) {
-    const p = offense.get(role), stock = template.players.find(r => r.role === role)!;
-    if (!p || p.onLine !== stock.onLine || p.at.x !== dir * stock.at.x || p.at.y !== stock.at.y ||
-        play.assignments.some(a => a.playerId === p.id)) return;
+    if (play.assignments.some(a => a.playerId === offense.get(role)!.id)) return;
   }
-  for (const expected of alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId])) {
+  for (const expected of alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash)) {
     const p = defense.get(expected.role);
     if (!p || p.at.x !== expected.at.x || p.at.y !== expected.at.y || p.deep !== expected.deep) return;
   }
@@ -112,10 +112,11 @@ export function perimeter(play: PlayDocV4) {
       detail: 'Close the cushion, square up and mirror the corner. Keep inside leverage for the run.',
     }, side * (1 - close - .42), depth + drop - 1.1 - start.y, side * .32, press ? 1.1 : finish);
   }
+  // Settle just inside SAM's final fit regardless of the slot's actual split.
   release('Y', 'SAM', {
     title: 'Work to SAM',
     detail: 'Take the inside angle to the outside linebacker. Settle between him and the runner.',
-  }, -5.55, 3.33, .26);
+  }, dir * (defense.get('SAM')!.at.x - offense.get('Y')!.at.x) - 1.10, 3.33, .26);
   release('H', 'FS', {
     title: 'Cut off pursuit',
     detail: 'Work upfield and inside. Track the safety coming across from the back side.',

@@ -43,8 +43,12 @@ export function drawingKey(play: PlayDocV4) {
     rows(p.assignments.filter(a => a.kind !== 'read').map(a => {
       if (a.kind === 'route') return [a.playerId, a.kind, a.template?.routeId, a.template?.side, a.template?.depth,
         a.template?.interpretation, a.points.map(point => [point.x, point.y])];
+      if (a.kind === 'motion' && a.timing) return [a.playerId, a.kind, a.motion, a.endsAtPlayerId,
+        a.timing.startsAt, a.timing.endsAt, a.timing.inMotionAtSnap, a.timing.forwardAtSnap];
       return [a.playerId, a.kind, 'rule' in a ? a.rule : null];
     })),
+    ...(p.staffOverrides ? [[p.staffOverrides.teamId, p.staffOverrides.jurisdictionId,
+      Object.keys(p.staffOverrides.choices).sort().map(key => [key, p.staffOverrides!.choices[key]])]] : []),
     // Keep the original key byte-for-byte for old cards with no staff calls.
     ...(p.install || p.protection || p.defense?.rotation || p.defense?.pressureIds?.length ? [[
       p.install?.id, p.install?.version, p.protection?.kind, p.protection?.side, p.protection?.pointId,
@@ -162,7 +166,7 @@ export function evaluateQuarterback(play: PlayDocV4, checks: PlayFinding[]): Qua
   if (play.defense) {
     const look = play.defense.defenders;
     const matches = play.defense.coverageId === 'cover-2' && look.length === 11 &&
-      alignDefense('cover-2', formation, FIELD_PROFILES[play.fieldProfileId]).every(d => look.some(s => s.role === d.role && s.at.x === d.at.x && s.at.y === d.at.y && s.deep === d.deep));
+      alignDefense('cover-2', formation, FIELD_PROFILES[play.fieldProfileId], play.ball.hash).every(d => look.some(s => s.role === d.role && s.at.x === d.at.x && s.at.y === d.at.y && s.deep === d.deep));
     if (!matches) return review('This look differs from the Cover 2 example. Set the progression for the defense shown.', options);
   }
   const [x,h] = options.filter(o => o.side === 'left');

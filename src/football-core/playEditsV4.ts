@@ -1,8 +1,9 @@
 // Edit operations on a v4 play. Pure: each returns a new play and never touches its input.
-// Every operation addresses a player by his stable id. Nothing here looks a player up by role, label or slot,
-// except `playFromConceptV4`, which resolves a library concept's slots ONCE while the play is being created and
-// stores the result (see docs/smart-playbook/SCHEMA_V4.md).
+// Jobs always use stable player ids. Template roles identify the initial concept slots
+// and detect untouched stock geometry for explicit spot changes. A refit never reassigns
+// jobs (see docs/smart-playbook/SCHEMA_V4.md).
 import { alignDefense } from './defense';
+import { spreadSplits } from './receiverSplits';
 import { slotsFor, strengthOf } from './formations';
 import type { BlockRule, ProtectionRule } from './model';
 import { LIMITS, createPlayDocV4, FIELD_PROFILES, formationOf, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
@@ -11,8 +12,9 @@ import type { Concept, CoverageId, Formation, OffenseRole, RouteId, Yards } from
 
 /** Version of the live route library a template was applied from. Bump when a route's shape changes. */
 export const ROUTE_LIBRARY_VERSION = 'cc-routes@2';
-/** Version of the defensive alignment logic a stored look was resolved by. */
+/** The default middle look is unchanged. Only hash-aware looks use the new geometry. */
 export const DEFENSE_ALIGNMENT_VERSION = 'cc-align@2';
+const alignmentVersion = (play: PlayDocV4) => play.ball.hash === 'middle' ? DEFENSE_ALIGNMENT_VERSION : 'cc-align@3';
 
 /** Half-yard grid for players and route points. */
 export const snapYd = (v: number): number => Math.round(v * 2) / 2 || 0;
@@ -172,8 +174,62 @@ export const setNotes = (play: PlayDocV4, notes: string): PlayDocV4 => ({ ...pla
 // against a new look or spot. A pure mirror changes neither relative matchup.
 const afterLookChange = (play: PlayDocV4) =>
   play.read.some(s => s.focus.startsWith('Target ')) ? [] : play.read;
+// A defense stays attached to the stock receiver splits only while all eleven
+// defenders still match their generated look. Never replace an edited look.
+function matchesAlignment(play: PlayDocV4) {
+  const d = play.defense;
+  if (!d?.coverageId || d.frontId !== '43-over' || d.alignedBy !== alignmentVersion(play) ||
+      d.defenders.length !== 11 || !Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return false;
+  return alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash).every(a =>
+    d.defenders.some(b => b.role === a.role && b.at.x === a.at.x && b.at.y === a.at.y && b.deep === a.deep));
+}
+
+/** Only a deliberate change reflows a stock template. Saved plays never refit on load. */
+export function refitFieldGeometry(play: PlayDocV4, fieldProfileId: string, hash = play.ball.hash): PlayDocV4 {
+  if (!Object.hasOwn(FIELD_PROFILES, fieldProfileId)) return play;
+  const field = FIELD_PROFILES[fieldProfileId];
+  const next = { ...resetChecks(play), fieldProfileId, ball: { hash }, read: afterLookChange(play) };
+  // A coach editing a stem or depth invalidates the install. Keep those paths
+  // and their starts intact, including a hand-drawn route on a library set.
+  const custom = play.assignments.some(a => {
+    if (a.kind !== 'route') return false;
+    const t = a.template;
+    if (!play.install || !t || t.interpretation !== ROUTE_LIBRARY_VERSION || !Object.hasOwn(ROUTES, t.routeId)) return true;
+    const points = templatePoints(t.routeId, t.side, t.depth);
+    return points.length !== a.points.length || points.some((point, i) =>
+      point.x !== a.points[i].x || point.y !== a.points[i].y);
+  });
+  // An unassigned legacy template may have stored a spot but never reflowed
+  // its original splits. Accept only the exact middle template for that case.
+  const stock = play.ball.hash !== 'middle' && play.assignments.every(a => a.kind === 'protect')
+    ? { ...play, ball: { hash: 'middle' as const } } : undefined;
+  const splits = !custom && (spreadSplits(play, field, hash) ?? (stock && spreadSplits(stock, field, hash)));
+  if (splits) {
+    next.players = play.players.map(p => {
+      const split = splits.find(s => s.id === p.id);
+      return split && p.at.x !== split.x ? { ...p, at: { ...p.at, x: split.x } } : p;
+    });
+  }
+  const d = play.defense;
+  if (d?.coverageId && (matchesAlignment(play) || (stock && matchesAlignment(stock)))) {
+    const aligned = alignDefense(d.coverageId, formationOf(next), field, hash);
+    next.defense = { ...d, alignedBy: alignmentVersion(next), defenders: d.defenders.map(player => {
+      const updated = aligned.find(a => a.role === player.role)!;
+      return { ...player, at: updated.at, deep: updated.deep };
+    }) };
+  }
+  return next;
+}
+
+export function receiverSplitSummary(play: PlayDocV4): string | undefined {
+  const splits = spreadSplits(play, FIELD_PROFILES[play.fieldProfileId], play.ball.hash)
+    ?.filter(s => s.x !== s.original);
+  if (!splits?.length) return;
+  return 'Boundary splits from the ball · ' + splits.map(s => s.role + ' ' + Math.abs(s.x) + ' yd').join(' · ');
+}
+
 export const setBall = (play: PlayDocV4, hash: PlayDocV4['ball']['hash']): PlayDocV4 =>
-  play.ball.hash === hash ? play : { ...resetChecks(play), ball: { hash }, read: afterLookChange(play) };
+  play.ball.hash === hash ? play : refitFieldGeometry(play, play.fieldProfileId, hash);
 
 /** Tags from free text: trimmed, lower-cased, de-duplicated, at most 20. */
 export function setTags(play: PlayDocV4, tags: string[]): PlayDocV4 {
@@ -216,7 +272,7 @@ export function flipPlay(play: PlayDocV4): PlayDocV4 {
 
 /**
  * Shows a defensive look against the play. The alignment is resolved now, against the current offense, and stored;
- * later edits to the offense do not move it. `null` removes the look.
+ * only a deliberate field/spot change refits a matching stock look. `null` removes the look.
  */
 export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): PlayDocV4 {
   if (coverageId === null) {
@@ -226,8 +282,8 @@ export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): Play
     return { ...resetChecks(rest, false, true), read: afterLookChange(play) };
   }
   if (!Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return play;
-  const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId]).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
-  const defense = { coverageId, frontId: '43-over', alignedBy: DEFENSE_ALIGNMENT_VERSION, defenders };
+  const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
+  const defense = { coverageId, frontId: '43-over', alignedBy: alignmentVersion(play), defenders };
   if (JSON.stringify(play.defense) === JSON.stringify(defense)) return play;
   return { ...resetChecks(play, false, true), defense, read: afterLookChange(play) };
 }

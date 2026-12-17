@@ -4,7 +4,9 @@
 import { isLineSlot, LINE_SLOTS } from './model';
 import { alignDefense } from './defense';
 import { FIELD_PROFILES, formationOf, type AssignmentV4, type PlayDocV4, type PlayPlayerV4 } from './playDocumentV4';
-import { ROUTE_LIBRARY_VERSION, templatePoints } from './playEditsV4';
+import { jurisdictionFindings, jurisdictionForPlay } from './jurisdiction';
+import { fieldCenterX, spreadSplits } from './receiverSplits';
+import { ROUTE_LIBRARY_VERSION, templatePoints, refitFieldGeometry } from './playEditsV4';
 import { ROUTES } from './routes';
 import type { CoverageId, RouteId } from './types';
 
@@ -82,9 +84,9 @@ function paths(call: Install, receivers: PlayPlayerV4[]): Route[] {
 function fits(play: PlayDocV4, {call, routes, receivers}: Preview) {
   const field = FIELD_PROFILES[play.fieldProfileId];
   if (!Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return false;
-  const hash = field.hashFromCenterYd * (play.ball.hash === 'left' ? -1 : play.ball.hash === 'right' ? 1 : 0);
+  const hash = -fieldCenterX(field, play.ball.hash);
   const outside = (x: number) => Math.abs(x + hash) >= field.widthYd / 2;
-  if (play.players.some(p => outside(p.at.x)) || routes.some((a,i) => a.points.some(pt => outside(receivers[i].at.x + pt.x)))) return false;
+  if (play.players.some(p => outside(p.at.x)) || play.defense?.defenders.some(d => outside(d.at.x)) || routes.some((a,i) => a.points.some(pt => outside(receivers[i].at.x + pt.x)))) return false;
   if (call.id === 'mesh') {
     // Both drag stems must finish before the ball, both crossers must clear it,
     // and the strong slot must pass over the weak slot even at unequal splits.
@@ -95,7 +97,18 @@ function fits(play: PlayDocV4, {call, routes, receivers}: Preview) {
   return true;
 }
 
-export function passOptions(play: PlayDocV4): Options {
+function forInstall(play: PlayDocV4) {
+  // Preview the exact same prospective drawing as installPass, even when
+  // an older blank template only stored the ball hash.
+  if (play.ball.hash !== 'middle' && play.assignments.every(a => a.kind === 'protect') &&
+      !spreadSplits(play, FIELD_PROFILES[play.fieldProfileId], play.ball.hash)) {
+    return refitFieldGeometry(play, play.fieldProfileId);
+  }
+  return play;
+}
+
+export function passOptions(source: PlayDocV4): Options {
+  const play = forInstall(source);
   const closed = (reason: string) => ({ reason, choices: [] });
   if (play.concept?.family === 'run' || play.unresolved.length || play.releases?.length) {
     return closed('Resolve the run or unassigned jobs before applying a pass.');
@@ -120,8 +133,10 @@ export function passOptions(play: PlayDocV4): Options {
   const choices = options.filter(option => fits(play, option));
   const findings = options.filter(option => !choices.includes(option)).map(({ call }): GeometryFinding => ({
     gate: 'G-geometry', landmark: 'sideline-buffer', hash: play.ball.hash, callId: call.id,
-    message: call.name + ' on the ' + play.ball.hash + ' hash. Check the sideline buffer and receiver splits' +
-      (call.id === 'mesh' ? ' and separate the crossing stems.' : '.'),
+    message: call.id === 'stick' && play.ball.hash === play.formation.strength
+      ? 'Stick needs room for the slot’s 10-yard flat. Use the opposite hash or the middle.'
+      : call.name + ' on the ' + play.ball.hash + ' hash. Check the sideline buffer and receiver splits' +
+        (call.id === 'mesh' ? ' and separate the crossing stems.' : '.'),
   }));
   return { choices, findings, ...(!choices.length && { reason: findings[0]?.message }) };
 }
@@ -132,7 +147,7 @@ export function installPass(play: PlayDocV4, id: string): PlayDocV4 {
   const option = passOptions(play).choices.find(o => o.call.id === id);
   if (!option) return play;
   const {call, routes} = option;
-  const next = {...play};
+  const next = {...forInstall(play)};
   delete next.hot;
   return {
     ...next, name: !play.name.trim() || play.name === 'New play' ? call.name : play.name,
@@ -224,6 +239,7 @@ function keys({call, receivers}: Preview, coverage: CoverageId | undefined): str
 export function installedRead(play: PlayDocV4): { title:string; reason:string; lines:string[] } | undefined {
   if (!play.install || play.install.version !== 1 || play.concept?.family !== 'pass' ||
       play.concept.id !== play.install.id || play.read.length) return;
+  if (jurisdictionFindings(play, jurisdictionForPlay(play)).length) return;
   const option = passOptions(play).choices.find(o => o.call.id === play.install?.id);
   if (!option || !sameRoutes(play,option.routes)) return;
   const d = play.defense;
@@ -233,7 +249,7 @@ export function installedRead(play: PlayDocV4): { title:string; reason:string; l
     if (!d.coverageId || !/^cover-[0-4]$/.test(d.coverageId) || d.frontId !== '43-over' ||
         !coverage || !/^cover-[0-4]$/.test(coverage) || d.defenders.length !== 11 ||
         new Set(d.defenders.map(p => p.id)).size !== 11 || new Set(d.defenders.map(p => p.role)).size !== 11) return;
-    if (!alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId]).every(expected => d.defenders.some(p =>
+    if (!alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash).every(expected => d.defenders.some(p =>
       p.role === expected.role && p.at.x === expected.at.x && p.at.y === expected.at.y && p.deep === expected.deep))) return;
     for (const id of d.pressureIds ?? []) {
       const defender = d.defenders.find(p => p.id === id);

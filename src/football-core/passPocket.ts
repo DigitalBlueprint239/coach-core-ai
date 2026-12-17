@@ -1,7 +1,8 @@
 // Deterministic rehearsal, in yards and nominal seconds. Keep protection decisions in
 // protectionReview and all route geometry in the stored tracks. Nothing is written back.
 import { installedRead } from './passInstall';
-import type { PlayDocV4, PlayPlayerV4, DefenderV4 } from './playDocumentV4';
+import { fieldCenterX } from './receiverSplits';
+import { FIELD_PROFILES, type PlayDocV4, type PlayPlayerV4, type DefenderV4 } from './playDocumentV4';
 import type { ProtectionReview } from './protection';
 import { positionsAt, type PlayTimeline } from './timelineV4';
 import type { TeachingMotion } from './teachingMotion';
@@ -27,6 +28,10 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
   const shell=d?.rotation??d?.coverageId;
   if(!qb||!review?.valid||!protection||!d||!shell||!timeline.duration||
     qb.at.y> -2||qb.at.y< -9||play.assignments.some(a=>a.playerId===qb.id&&a.kind!=='read'))return;
+  const field=FIELD_PROFILES[play.fieldProfileId];
+  if(!field||!Object.hasOwn(FIELD_PROFILES,play.fieldProfileId))return;
+  const mid=fieldCenterX(field,play.ball.hash);
+  const inside=(x:number,margin:number)=>Math.max(mid-field.widthYd/2+margin,Math.min(mid+field.widthYd/2-margin,x));
   const routes=new Set(timeline.tracks.map(r=>r.playerId));
   if(play.players.some(p=>p!==qb&&!routes.has(p.id)&&!review.jobs[p.id]))return;
   const strong=play.formation.strength==='right'?1:-1;
@@ -115,10 +120,12 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     const deep=corner?!two:role==='FS'?shell!=='cover-0':role==='SS'&&(two||quarters);
     if(deep){
       const center=role==='FS'&&!two&&!quarters;
-      const lane=corner?side*17.6:center?0:side*(two?10.5:8.8);
+      // Carry a boundary receiver inside the sideline, and let deep halves
+      // work from the marked hashes instead of drifting to fixed ball offsets.
+      const lane=corner?inside(side*17.6,2):center?0:side*(two?10.5:8.8)+(two?mid:0);
       const carry=(side===strong?wide:weak)[corner?0:1];
       const threat=carry&&now[carry.id];
-      const x=lane+(threat&&!center?limit((threat.x-lane)*.24,1.55):0);
+      const x=inside(lane+(threat&&!center?limit((threat.x-lane)*.24,1.55):0),1);
       const depth=Math.max(at.y+3,corner?11:14,(threat?.y??0)+2.4);
       return {x:blend(at.x,x,phase(t,.05,1.74)),y:at.y+Math.min(depth-at.y,Math.max(0,t-.04)*4.85)*phase(t,0,.45)};
     }
@@ -127,7 +134,8 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     if(role==='FS')return tween(at,{x:-strong*4.9,y:3.75},phase(t,.1,1.16));
     const flat=corner||role==='SS'||role==='WILL'&&!two||role==='SAM'&&quarters;
     const hook=role==='MIKE'?(shell==='cover-3'?-2.4:.25):role==='WILL'?-7.7:6.7;
-    const x=flat?side*(corner?16.7:role==='WILL'?12.2:14.7):strong*hook;
+    const flatWidth=corner?16.7:role==='WILL'?12.2:14.7;
+    const x=flat?inside(side*flatWidth,1):strong*hook;
     const y=flat?(corner?5.8:3.62):role==='MIKE'&&two?10.8:7.9;
     return tween(at,{x,y},phase(t,.065,Math.max(1.12,distance(at,{x,y})/5.2)));
   }
@@ -176,7 +184,8 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
   function landmark(p:DefenderV4,t:number){
     if(t<=0)return {...p.at};
     const tick=Math.min(frames,t*hz),i=Math.floor(tick),j=support.indexOf(p);
-    return tween(coverage[i].backs[j],coverage[Math.min(i+1,frames)].backs[j],tick-i);
+    const pos=tween(coverage[i].backs[j],coverage[Math.min(i+1,frames)].backs[j],tick-i);
+    return {...pos,x:inside(pos.x,.2)};
   }
   function motion(t:number,now:Points,facing:Record<string,number>):TeachingMotion{
     const defense:Points={},facingDefense:Record<string,number>={},contacts:TeachingMotion['contacts']=[];

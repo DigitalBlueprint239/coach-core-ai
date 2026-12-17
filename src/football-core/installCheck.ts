@@ -6,9 +6,10 @@ import { fullLibrary } from './library';
 import { installedRead } from './passInstall';
 import type { PlayDocV4 } from './playDocumentV4';
 import { hotAnswer } from './pressure';
-import { reviewedNode, RULE_NODES, type NodeVerification } from './ruleNode';
+import { isStaffVariation, reviewedNode, RULE_NODES, type NodeVerification } from './ruleNode';
 import { RULE_PROFILES } from './rules';
 import { resolveVariation, type StaffRulebook } from './staffRulebook';
+import { terminologyFor } from './terminology';
 import type { Verification } from './types';
 import { weakestStatus } from './verification';
 import { canClimb, type ZoneCombo } from './zoneCalls';
@@ -77,29 +78,70 @@ function climbChoices(play: PlayDocV4, combo: ZoneCombo) {
 }
 
 function scopedStaff(play: PlayDocV4, jurisdiction: JurisdictionProfile, staff?: StaffRulebook) {
-  return staff?.teamId === play.teamId && staff.jurisdictionId === jurisdiction.id ? staff : undefined;
+  return staff?.teamId === play.teamId && staff.jurisdictionId === jurisdiction.id &&
+    play.ruleProfileId === jurisdiction.id && jurisdictionForPlay(play).season === jurisdiction.season ? staff : undefined;
+}
+
+function validOverrides(play: PlayDocV4) {
+  const local = play.staffOverrides;
+  return local === undefined || !!local && local.teamId === play.teamId && local.jurisdictionId === play.ruleProfileId &&
+    !!local.choices && typeof local.choices === 'object' && !Array.isArray(local.choices) &&
+    Object.entries(local.choices).every(([id, choice]) => isStaffVariation(id, choice));
+}
+
+/** Only an explicit edit writes this document. A stored release remains more
+ * specific than any scheme convention. Removing an override restores inheritance. */
+export function setPlayVariation(play: PlayDocV4, nodeId: string, variationId?: string): PlayDocV4 {
+  if (!RULE_NODES[nodeId]?.decisionPoint || (variationId !== undefined && !isStaffVariation(nodeId, variationId))) return play;
+  const choices = validOverrides(play) ? { ...play.staffOverrides?.choices } : {};
+  if (choices[nodeId] === variationId && validOverrides(play)) return play;
+  if (variationId === undefined) delete choices[nodeId];
+  else choices[nodeId] = variationId;
+  const next = { ...play };
+  delete next.hot;
+  if (Object.keys(choices).length) next.staffOverrides = { teamId: play.teamId, jurisdictionId: play.ruleProfileId, choices };
+  else delete next.staffOverrides;
+  return next;
+}
+
+function choiceFor(play: PlayDocV4, staff: StaffRulebook | undefined, nodeId: string) {
+  const node = RULE_NODES[nodeId];
+  if (!node || !node.appliesTo.levels.includes(play.level) || !validOverrides(play)) return;
+  const profiles = node.appliesTo.jurisdictions;
+  if (profiles !== 'any' && !profiles.includes(play.ruleProfileId)) return;
+  return resolveVariation(node, staff, play.staffOverrides?.choices[nodeId]);
 }
 
 /** Stored per-play releases outrank staff choices. Recheck spacing and conflicts
  * after each proposed release. A stale convention never rewrites a stored one. */
 export function resolveStaffPlay(play: PlayDocV4, staff?: StaffRulebook, jurisdiction = jurisdictionForPlay(play)): PlayDocV4 {
   const rb = scopedStaff(play, jurisdiction, staff);
-  if (!rb || play.concept?.id !== 'inside-zone@1') return play;
+  if (play.concept?.id !== 'inside-zone@1' || !validOverrides(play) || jurisdiction.id !== play.ruleProfileId ||
+      jurisdiction.playersPerSide !== 11 || jurisdiction.verification.status === 'insufficient') return play;
   let projection = play;
   for (const combo of zoneReview(play)?.combos ?? []) {
     if (combo.release) continue;
     const options = climbChoices(play, combo);
     if (!options) continue;
-    const selected = resolveVariation(RULE_NODES[options.nodeId], rb);
+    const selected = choiceFor(play, rb, options.nodeId);
     const choice = options.choices.find(c => c.id === selected?.id);
     if (choice) projection = setZoneRelease(projection, combo.defender.id, choice.playerId, choice.linebackerId);
   }
   return projection;
 }
 
-function choiceFields(play: PlayDocV4, jurisdiction: JurisdictionProfile, nodeId: string, choices: { id: string; label: string }[] = RULE_NODES[nodeId].decisionPoint!.variations) {
+function choiceFields(play: PlayDocV4, ctx: InstallContext, nodeId: string, choices: { id: string; label: string }[] = RULE_NODES[nodeId].decisionPoint!.variations) {
+  // Gate buttons create team conventions. A per-play choice must not silently
+  // replace an Ask each time preference or get ignored behind an override.
+  const prior = ctx.staff?.decisions[nodeId];
+  if (play.staffOverrides?.choices[nodeId] || (prior && 'askEveryTime' in prior)) {
+    return {
+      nodeId, question: RULE_NODES[nodeId].decisionPoint!.question +
+        ' Choose Staff Rulebook → Team calls and play exceptions → This play only. For a shared example, edit a copy first.',
+    };
+  }
   return {
-    teamId: play.teamId, jurisdictionId: jurisdiction.id, nodeId,
+    teamId: play.teamId, jurisdictionId: ctx.jurisdiction.id, nodeId,
     options: choices.map(c => c.label), optionIds: choices.map(c => c.id),
     question: RULE_NODES[nodeId].decisionPoint!.question,
   };
@@ -107,7 +149,7 @@ function choiceFields(play: PlayDocV4, jurisdiction: JurisdictionProfile, nodeId
 
 function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, nodes: NodeVerification[]) {
   const findings: GateFinding[] = [];
-  const { staff, jurisdiction } = ctx;
+  const { staff } = ctx;
   nodes.push(RULE_NODES['inside-zone-give@1'].verification, RULE_NODES['inside-zone-blocking@1'].verification);
   if (review.paused) {
     findings.push({
@@ -121,8 +163,17 @@ function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, 
   const accounted = new Set(jobs.flatMap(job => [job.target, job.secondTarget]));
   const pending = new Set<string>();
   for (const pair of review.combos) {
-    if (pair.release) continue;
     const options = climbChoices(play, pair);
+    if (options) {
+      const node = RULE_NODES[options.nodeId];
+      nodes.push(node.verification);
+      if (pair.release) {
+        const chosen = options.choices.find(c => c.playerId === pair.release!.playerId && c.linebackerId === pair.release!.linebackerId);
+        const variation = node.decisionPoint?.variations.find(v => v.id === chosen?.id);
+        if (variation) nodes.push(variation.verification);
+      }
+    }
+    if (pair.release) continue;
     const defenderIds = [pair.defender.id];
     for (const choice of options?.choices ?? []) {
       pending.add(choice.linebackerId);
@@ -132,8 +183,8 @@ function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, 
       gate: 'G-climb-unassigned', pauses: allOutputs(), defenderIds,
       playerIds: pair.players.map(p => p.id),
       message: 'No climber assigned off ' + pair.defender.role + '.',
-      question: 'Which partner releases? Check the front and assign a valid climb.',
-      ...(options?.choices.length ? choiceFields(play, jurisdiction, options.nodeId, options.choices) : {}),
+      ...(options?.choices.length ? choiceFields(play, ctx, options.nodeId, options.choices)
+        : { question: 'Which partner releases? Check the front and assign a valid climb.' }),
     });
   }
   for (const defender of play.defense!.defenders) {
@@ -141,7 +192,7 @@ function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, 
     const edge = defender.role === 'DE-W' && play.assignments.some(a => a.kind === 'run-track' && a.track.side === 'strong');
     if (edge) {
       const node = RULE_NODES['inside-zone-edge@1'];
-      const choice = resolveVariation(node, staff);
+      const choice = choiceFor(play, staff, node.id);
       nodes.push(node.verification);
       if (choice?.id === 'unblocked-by-design') {
         nodes.push(choice.verification);
@@ -151,8 +202,8 @@ function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, 
     findings.push({
       gate: 'G-unowned-defender', pauses: allOutputs(), defenderIds: [defender.id], playerIds: [],
       message: defender.role + ' has no assigned blocker or read.',
-      question: 'Who accounts for ' + defender.role + ' on this front?',
-      ...(edge ? choiceFields(play, jurisdiction, 'inside-zone-edge@1') : {}),
+      ...(edge ? choiceFields(play, ctx, 'inside-zone-edge@1')
+        : { question: 'Who accounts for ' + defender.role + ' on this front?' }),
     });
   }
   for (const issue of review.issues.filter(i => i.code === 'run.unresolved-block')) {
@@ -197,17 +248,19 @@ function passFindings(play: PlayDocV4, ctx: InstallContext, nodes: NodeVerificat
   if (readNode) nodes.push(readNode.verification);
   if (play.install.id === 'slant-flat' && (defense?.rotation ?? defense?.coverageId) === 'cover-2') {
     const node = RULE_NODES['slant-flat-cover-2@1'];
-    const selected = resolveVariation(node, ctx.staff);
+    const selected = choiceFor(play, ctx.staff, node.id);
     nodes.push(node.verification);
     if (selected) nodes.push(selected.verification);
     if (selected?.id !== 'corner') {
       const different = selected?.id === 'linebacker';
+      const prior = ctx.staff?.decisions[node.id];
+      const stale = prior && 'variationId' in prior && !isStaffVariation(node.id, prior.variationId);
       findings.push({
         gate: 'G-variation-undecided', playerIds,
-        pauses: different ? allOutputs() : ['player-check', 'wristband', 'belt-card'],
+        pauses: different || stale ? allOutputs() : ['player-check', 'wristband', 'belt-card'],
         message: different ? 'The installed read uses CB-S. The linebacker variation needs a different install.'
           : 'Confirm the Cover 2 key before teaching Slant Flat.',
-        ...choiceFields(play, ctx.jurisdiction, node.id, node.decisionPoint!.variations.filter(v => v.id !== selected?.id)),
+        ...choiceFields(play, ctx, node.id, node.decisionPoint!.variations.filter(v => v.id !== selected?.id)),
       });
     }
   }
@@ -215,10 +268,56 @@ function passFindings(play: PlayDocV4, ctx: InstallContext, nodes: NodeVerificat
 }
 
 export function installCheck(play: PlayDocV4, ctx: InstallContext = { jurisdiction: jurisdictionForPlay(play) }): InstallCheck {
-  const { jurisdiction } = ctx;
+  // Use the frozen registry. A caller-supplied copy cannot weaken the active rule profile.
+  const jurisdiction = jurisdictionForPlay(play);
   const staff = scopedStaff(play, jurisdiction, ctx.staff);
   const resolved = resolveStaffPlay(play, staff, jurisdiction);
   const findings = jurisdictionFindings(resolved, jurisdiction, ctx.timeline);
+  // A legitimate nickname can collide with an unchanged role in a new formation.
+  // Check each unit independently, using the same names the sheet displays.
+  if (staff?.seasons[jurisdiction.season]) {
+    for (const side of ['offense', 'defense'] as const) {
+      const terms = terminologyFor(staff, jurisdiction.season, side);
+      const names = new Map<string, { id: string; role: string }>();
+      for (const player of side === 'offense' ? play.players : play.defense?.defenders ?? []) {
+        const label = (terms[player.role] ?? player.role).normalize('NFKC').trim().toLowerCase();
+        const other = names.get(label);
+        if (other && other.role !== player.role) {
+          const ids = [other.id, player.id];
+          findings.push({
+            gate: 'G-variation-undecided', playerIds: side === 'offense' ? ids : [],
+            ...(side === 'defense' && { defenderIds: ids }), pauses: ['player-check', 'print', 'wristband', 'belt-card'],
+            message: other.role + ' and ' + player.role + ' use the same ' + side + ' name.',
+            question: 'Can you give each role a distinct term in Staff Rulebook?',
+          });
+        }
+        names.set(label, player);
+      }
+    }
+  }
+  if (ctx.jurisdiction.id !== jurisdiction.id || ctx.jurisdiction.season !== jurisdiction.season) {
+    findings.push({
+      gate: 'G-jurisdiction', ruleLocator: 'profile-mismatch', playerIds: [], pauses: allOutputs(),
+      message: 'The drawing and competition use different rule or field profiles.',
+      question: 'Which competition should this drawing use?',
+    });
+  }
+  if (!validOverrides(play)) {
+    findings.push({
+      gate: 'G-variation-undecided', playerIds: [], pauses: allOutputs(),
+      message: 'A local install choice belongs to another team, season or rule version.',
+      question: 'Can you clear the stale choice and confirm the call?',
+    });
+  }
+  const motion = play.assignments.filter(a => a.kind === 'motion');
+  if (motion.length || ctx.timeline?.moves.length) {
+    findings.push({
+      gate: 'G-variation-undecided', playerIds: [...new Set([...motion.map(a => a.playerId),
+        ...(ctx.timeline?.moves.map(m => m.playerId) ?? [])])], pauses: ['3d', 'player-check', 'wristband', 'belt-card'],
+      message: 'Motion is checked at the snap. A full movement path is not installed.',
+      question: 'Can you draw and rehearse the final formation separately?',
+    });
+  }
   const nodes: NodeVerification[] = [];
   const zone = zoneReview(resolved);
   if (zone) {

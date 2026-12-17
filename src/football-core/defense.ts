@@ -1,4 +1,5 @@
 import { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, type FieldProfile } from './playDocumentV4';
+import { fieldCenterX } from './receiverSplits';
 import { slotsFor, strengthOf } from './formations';
 import type { CoverageId, Defender, DefenderRole, Formation, Yards } from './types';
 
@@ -10,7 +11,9 @@ const WIDE_YD = 18;
 const CB_DEPTH: Record<CoverageId, number> = { 'cover-0': 1, 'cover-1': 1, 'cover-2': 5, 'cover-3': 7, 'cover-4': 7 };
 
 /** 4-3 Over aligned to an offensive formation, with the secondary set by coverage (all 11 defenders). */
-export function alignDefense(coverage: CoverageId, f: Formation, field: FieldProfile = FIELD_PROFILES[DEFAULT_FIELD_PROFILE_ID]): Defender[] {
+export function alignDefense(coverage: CoverageId, f: Formation, field: FieldProfile = FIELD_PROFILES[DEFAULT_FIELD_PROFILE_ID],
+  hash: 'middle' | 'left' | 'right' = 'middle'): Defender[] {
+  const center = fieldCenterX(field, hash);
   const slots = slotsFor(f);
   const s = strengthOf(f) === 'right' ? 1 : -1;
   const x = (slot: Parameters<typeof slots.get>[0]) => slots.get(slot)?.at.x;
@@ -42,8 +45,8 @@ export function alignDefense(coverage: CoverageId, f: Formation, field: FieldPro
       at.FS = { x: 0, y: 13 };
       break;
     case 'cover-2':
-      at.SS = { x: s * field.hashFromCenterYd, y: 12 };
-      at.FS = { x: -s * field.hashFromCenterYd, y: 12 };
+      at.SS = { x: center + s * field.hashFromCenterYd, y: 12 };
+      at.FS = { x: center - s * field.hashFromCenterYd, y: 12 };
       break;
     case 'cover-3':
       at.SS = { x: apex, y: 6 };
@@ -66,6 +69,6 @@ export function resolveZoneDrop(field: FieldProfile, landmark: 'inside-hash-2', 
   if (landmark !== 'inside-hash-2' || !Number.isFinite(depthYd) || depthYd < 0 ||
       !Number.isFinite(field.hashFromCenterYd) || field.hashFromCenterYd < 2 ||
       field.hashFromCenterYd >= field.widthYd / 2) return;
-  const shift = ballHash === 'middle' ? 0 : (ballHash === 'left' ? -1 : 1) * field.hashFromCenterYd;
-  return { x: (side === 'left' ? -1 : 1) * (field.hashFromCenterYd - 2) - shift, y: depthYd };
+  const center = fieldCenterX(field, ballHash);
+  return { x: (side === 'left' ? -1 : 1) * (field.hashFromCenterYd - 2) + center, y: depthYd };
 }
