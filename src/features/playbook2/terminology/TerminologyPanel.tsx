@@ -1,7 +1,8 @@
 // Team terminology (spec §5.0): map our baseline words to the team's once; the whole screen speaks them.
 // Substitution only (applyTerminology), never AI. Level select is spec §5.4 (vocabulary swap is phase 3).
 import React, { useId, useState } from 'react';
-import { LEVEL_ORDER, ROUTES, applyTerminology, publishedLibrary } from '../../../football-core';
+import { LEVEL_ORDER, ROUTES, applyTerminology } from '../../../football-core';
+import { editorTemplates } from '../editorTemplates';
 import type { Level, RouteId } from '../../../football-core';
 import type { TeamPlaybookSettings } from '../playModel';
 
@@ -31,7 +32,7 @@ const DEFENDERS: Row[] = [
 ];
 
 const ROUTE_ROWS: Row[] = (Object.keys(ROUTES) as RouteId[]).map(id => ({ term: id, meaning: 'route' }));
-const CONCEPT_ROWS: Row[] = publishedLibrary().concepts.map(c => ({ term: c.name, meaning: 'play' }));
+const CONCEPT_ROWS: Row[] = editorTemplates().concepts.map(c => ({ term: c.name, meaning: 'play' }));
 
 /** Uses a position, a route and the words "hit" and "hash", which must never be renamed by mistake. */
 const PREVIEW = 'Watch the cornerback. He sits on the hitch: hit H on the corner, between the hash and the sideline.';

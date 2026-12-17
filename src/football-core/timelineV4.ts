@@ -9,7 +9,7 @@ import type { Yards } from './types';
 export const TIMELINE_VERSION = 'cc-timeline@1';
 export const NOMINAL_SPEED_YD_PER_S = 6;
 
-export type TimelineTrack = { playerId: PlayerId; path: Yards[]; lengthYd: number; endsAt: number };
+export type TimelineTrack = { playerId: PlayerId; path: Yards[]; lengthYd: number; startsAt?: number; endsAt: number };
 export type PlayTimeline = {
   version: typeof TIMELINE_VERSION;
   nominal: true;
@@ -34,7 +34,7 @@ export function buildTimeline(play: PlayDocV4): PlayTimeline {
 
 /** Where a player is `t` seconds after the snap. Before the snap he is at the start; after the route, at its end. */
 export function positionOnTrack(track: TimelineTrack, t: number): Yards {
-  let remaining = Math.max(0, t) * NOMINAL_SPEED_YD_PER_S;
+  let remaining = Math.max(0, t - (track.startsAt ?? 0)) * NOMINAL_SPEED_YD_PER_S;
   for (let i = 1; i < track.path.length; i++) {
     const [a, b] = [track.path[i - 1], track.path[i]];
     const length = segment(a, b);

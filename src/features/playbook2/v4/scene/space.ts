@@ -17,6 +17,8 @@ export type Frame = {
   time: number;
   selected?: string;
   defenderFocus?: string;
+  pickDefenders?: boolean;
+  unitLabels?: Record<string,string>;
   camera: View;
   hidePaths: boolean;
   box?: boolean;
@@ -28,7 +30,7 @@ export type Frame = {
 };
 
 // One world unit per yard. +X is offense right, +Y is height, -Z is upfield.
-// The ball is our origin. Moving to a hash shifts the turf, never the play.
+// The ball is our origin. The editor has already fitted supported splits before the turf shifts.
 export const world = ({ x, y }: Yards, height = 0) => ({ x, y: height, z: -y });
 export function turf(play: Pick<PlayDocV4, 'ball' | 'fieldProfileId'>) {
   const { widthYd: width, hashFromCenterYd: hash } = FIELD_PROFILES[play.fieldProfileId];

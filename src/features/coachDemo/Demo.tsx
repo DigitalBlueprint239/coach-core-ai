@@ -1,8 +1,10 @@
+import {clearDemoStaff} from '../playbook2/v4/staffStorage';
+import {readInstall} from '../playbook2/v4/useInstall';
 import React,{useEffect,useRef,useState} from 'react';
 import {House,ArrowRight,ArrowLeft,BookOpen,CalendarDays,ClipboardCheck,Clapperboard,MapPin,Printer,RotateCcw,UsersRound} from 'lucide-react';
 import type {PlayDocV4} from '../../football-core';
 import type {Pause} from '../playbook2/v4/executionStudy';
-import {card,prepare,restoreMoments,saveMoments,type Moment} from './studioLesson';
+import {card,familyCard,prepare,restoreMoments,saveMoments,type Moment} from './studioLesson';
 import {PlayerMoment,PrintedMoments,StudioPractice} from './StudioPractice';
 import {draftRef,clearDrafts} from './coachDraftStore';
 import {RehearsalDialog} from '../playbook2/v4/RehearsalDialog';
@@ -104,7 +106,9 @@ export function Demo({trial}:{trial?:TrialView}={}){
     if(unreadable){report('Unable to open saved moments. Reset the demo to start fresh.');return;}
     if(moments.length>=12){report('Practice holds 12 moments. Remove one in Practice first.');return;}
     try{
-      const m=prepare(team,pause,day.selected,openAt.source);
+      const install=readInstall(team);
+      if(install.paused('3d')) throw Error('Review this play with your staff first.');
+      const m=prepare(install.projected,pause,day.selected,openAt.source??draftRef(team));
       saveCards([m,...moments]);showTeam(undefined);choose('Practice');
     }catch{report('Check this assignment before adding a moment.');}
   }
@@ -202,6 +206,13 @@ export function Demo({trial}:{trial?:TrialView}={}){
         </>}
         {(coach||role==='Assistant')&&screen==='Practice'&&<Plan {...teamProps} assistant={role==='Assistant'} rehearse={rehearse} library={()=>choose('Playbook')}/>}
         {(coach||role==='Coordinator')&&screen==='Playbook'&&<Study canEdit={coach&&!trial} {...teamProps} coordinator={role==='Coordinator'} initial="Plays" initialChoice={previewCall?.id} rehearse={rehearse}/>}
+        {role==='Parent'&&!trial&&moments.map((m,i)=>{
+          const family=familyCard(m,role,day.selected);
+          return family&&<section className="moment" aria-label="Approved family summary" key={i}>
+            <small>Coach approved · {family.position} · Rev {family.revision}</small>
+            <h2>{family.title}</h2><p>{family.summary}</p>
+          </section>;
+        })}
         {role==='Parent'&&<Family day={{...day,familyPrompt:a.shared?topics[a.rep].home:undefined}}
           change={d=>change({...d,familyPrompt:undefined})}/>}
         {role==='Player'&&!trial&&moments.map((m,i)=>{
@@ -219,11 +230,11 @@ export function Demo({trial}:{trial?:TrialView}={}){
       </footer>
     </main>
     {coach&&screen==='Practice'&&<FieldSheet day={day}><PrintedMoments rows={moments}/></FieldSheet>}
-    {team&&<RehearsalDialog cinema initialFit simple read={demoRead(team)} play={team} pinError={pinError} onPin={coach&&!trial?addMoment:undefined} context={draftRef(team)||openAt.source?'Local draft':'Playbook'} initialCamera="broadcast"
+    {team&&<RehearsalDialog staffControls={coach&&!trial} cinema initialFit simple read={demoRead(team)} play={team} pinError={pinError} onPin={coach&&!trial?addMoment:undefined} context={draftRef(team)||openAt.source?'Local draft':'Playbook'} initialCamera="broadcast"
       resume={openAt.resume} initialTime={openAt.time} initialPlayer={openAt.selected??team.players.find(p=>p.role==='QB')?.id} menuLabel="Back to play" onClose={()=>showTeam(undefined)}/>}
     <dialog ref={reset} aria-label="Reset the sample practice" className="hub-reset"><h2>Reset this demo?</h2>
-      <p>This clears changes for all nine roles, including local film and notes in this tab.</p>
+      <p>This clears changes for all nine roles, including local film and notes in this tab and demo Staff Rulebooks saved in this browser.</p>
       <div className="hub-line"><button onClick={()=>reset.current?.close()}>Cancel</button>
-        <button className="hub-primary" onClick={()=>{reset.current?.close();change(freshDay());update(freshDesk());library.reset();clearDrafts();blocked(false);saveCards([]);report('');restart(s=>s+1);switchTo('Coach','Home');}}>Reset practice</button></div></dialog>
+        <button className="hub-primary" onClick={()=>{reset.current?.close();const cleared=clearDemoStaff();change(freshDay());update(freshDesk());library.reset();clearDrafts();blocked(false);saveCards([]);report(cleared?'':'Browser storage is blocked. Saved rulebooks may remain.');restart(s=>s+1);switchTo('Coach','Home');}}>Reset practice</button></div></dialog>
   </div>;
 }

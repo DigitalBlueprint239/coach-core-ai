@@ -1,3 +1,6 @@
+import { useTeamProfile } from './staffStorage';
+import { HashPicker, SplitNote, StaffPanel } from './StaffPanel';
+import { setJurisdiction } from '../../../football-core/profileEdits';
 // Smart Playbook editor on the canonical v4 play (docs/smart-playbook/SCHEMA_V4.md).
 // Behind REACT_APP_ENABLE_PLAYBOOK_V4. One play model throughout: every edit is a pure v4 operation addressed by
 // player id, the field draws resolved geometry, and saving goes through playStoreV4 (revision + history).
@@ -7,19 +10,20 @@ import './playbook4.css';
 import { useAuth } from '../../../components/AuthProvider';
 import { useTeam } from '../../../contexts/TeamContext';
 import type { PracticePlayFocus } from '../../../coach-workflow/practiceFocus';
-import { ArrowLeft, CalendarPlus, Copy, FileClock, FlipHorizontal2, HardDrive, Printer, Redo2, Save, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Copy, FileClock, FlipHorizontal2, HardDrive, Redo2, Save, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import {
-  ROUTES, addRoutePoint, assignRoute, buildTimeline, createPlayDocV4, describeAssignment, duplicatePlayDocV4, flipPlay, jobOf, motionOf, setBall,
-  movePlayer, moveRoutePoint, playFromConceptV4, positionsAt, publishedLibrary, removeJob, removeRoutePoint, renamePlay, resolveGeometry, routeOf, setBlock,
+  ROUTES, addRoutePoint, assignRoute, buildTimeline, createPlayDocV4, describeAssignment, duplicatePlayDocV4, flipPlay, jobOf, motionOf,
+  movePlayer, moveRoutePoint, playFromConceptV4, positionsAt, removeJob, removeRoutePoint, renamePlay, resolveGeometry, routeOf, setBlock,
   setAlignmentAxis, setDefense, setLabel, setMotion, setNotes, setOnLine, setProtect, setRouteDepth, setTags, snapYd,
 } from '../../../football-core';
 import type { BlockRule, CoverageId, PlayDocV4, PlayerId, ProtectionRule, RouteId } from '../../../football-core';
+import { editorTemplates, isDraftTemplate } from '../editorTemplates';
 import { isLineman, pathD, sx, sy } from '../field/geometry';
 import { deletePlayV4, isPlayConflict, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4, type ListedPlayDocV4 } from '../playStoreV4';
 import { editorReducerV4, initEditorV4, type EditorSource } from './editorReducerV4';
 import { FieldSheetV4 } from './FieldSheetV4';
 import { PlaybackBar } from './PlaybackBar';
-import { PlayCard } from './PlayCard';
+import { PrintActions, PrintOutput, type PrintFormat } from './OutputCards';
 import { FootballLibrary } from './FootballLibrary';
 import { RehearsalDialog } from './RehearsalDialog';
 import { newZoneRehearsal, resolveRehearsal } from '../../../football-core/zoneRehearsal';
@@ -27,7 +31,9 @@ import { confirmProgression, inspectPlayV4 } from '../../../football-core/checks
 import { QuarterbackPanel } from './QuarterbackPanel';
 import { OffensePanel } from './OffensePanel';
 import { installPass, PASS_INSTALLS } from '../../../football-core/passInstall';
-import { COVERAGES } from '../../../football-core/content/defense.43';
+import { teachingLibrary } from '../../../football-core/library';
+import { useInstall } from './useInstall';
+import { InstallNotice } from './InstallNotice';
 import { RouteDepth } from './RouteDepth';
 import { coachingRows } from './coachingSheet';
 import { Box, Route } from 'lucide-react';
@@ -36,7 +42,7 @@ import { newDraftKey, useDraftV4, type Recovery } from './useDraftV4';
 const Trends = React.lazy(() => import('./SituationalTrends').then(m => ({ default: m.SituationalTrends })));
 const trends = <React.Suspense fallback={<p role="status">Loading historical plays…</p>}><Trends /></React.Suspense>;
 
-const LIBRARY = publishedLibrary();
+const TEMPLATES = editorTemplates();
 const ROUTE_IDS = Object.keys(ROUTES) as RouteId[];
 const BLOCK_RULES: BlockRule[] = ['unspecified', 'base', 'down', 'combo', 'zone-playside', 'zone-backside', 'pull-kick', 'pull-lead'];
 const PROTECT_RULES: ProtectionRule[] = ['unspecified', 'man', 'slide', 'big-on-big', 'check-release'];
@@ -95,10 +101,11 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
   const [view, setView] = useState<'library' | 'editor'>('library');
   const [search, setSearch] = useState('');
   const [tag, setTag] = useState('');
-  const [newFormation, setNewFormation] = useState(LIBRARY.formations[0]?.id ?? '');
+  const [newFormation, setNewFormation] = useState(TEMPLATES.formations[0]?.id ?? '');
   const [newConcept, setNewConcept] = useState('');
   const [side, setSide] = useState<'strong' | 'weak'>('strong');
   const [rehearse, setRehearse] = useState(false);
+  const [format, setFormat] = useState<PrintFormat>('play');
   const [busy, setBusy] = useState<'save' | 'delete' | 'load' | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
@@ -110,13 +117,14 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string; revision: number } | null>(null);
 
   const [state, dispatch] = useReducer(editorReducerV4, undefined, () =>
-    initEditorV4(createPlayDocV4(teamId, LIBRARY.formations[0]), { kind: 'new' }),
+    initEditorV4(createPlayDocV4(teamId, TEMPLATES.formations[0]), { kind: 'new' }),
   );
   const { play, source, dirty, selected, invalid, past, future } = state;
-  const { findings, qb, zone, protection } = useMemo(() => inspectPlayV4(play), [play]);
+  const install = useInstall(play);
+  const { findings, qb, zone, protection } = useMemo(() => inspectPlayV4(install.projected), [install.projected]);
   const checks = findings.filter(f => f.code !== 'qb.review' && !f.code.startsWith('run.'));
   const timeline = useMemo(() => buildTimeline(play), [play]);
-  const exchange = useMemo(() => zone && !zone.paused ? resolveRehearsal(play) : undefined, [play,zone]);
+  const exchange = useMemo(() => zone && !zone.paused && !install.paused('3d') ? resolveRehearsal(install.projected) : undefined, [install,zone]);
   const [time, setTime] = useState<number | null>(null);
   const frame = time === null ? undefined : exchange?.sample(time);
   // Any change to the play ends playback, so what is on screen is always the play being edited.
@@ -206,8 +214,12 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
     setView('library');
   };
 
+  const defaultProfile = useTeamProfile(teamId);
+  // Only seed new documents. Never apply today's profile to restored drafts or saved revisions.
+  const forTeam = (drawing: PlayDocV4) => defaultProfile.id ? setJurisdiction(drawing, defaultProfile.id) : drawing;
+
   const startNew = () => {
-    const formation = LIBRARY.formations.find(f => f.id === newFormation);
+    const formation = TEMPLATES.formations.find(f => f.id === newFormation);
     if (!formation) return;
     if (newConcept.startsWith('staff:')) {
       const installed = installPass(createPlayDocV4(teamId,formation),newConcept.slice(6));
@@ -215,16 +227,16 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
         setBanner({kind:'error',text:'Choose a concept that fits this formation.'});
         return;
       }
-      open(installed, {kind:'new'}, true);
+      open(forTeam(installed), {kind:'new'}, true);
       return;
     }
-    const concept = LIBRARY.concepts.find(c => c.id === newConcept);
+    const concept = TEMPLATES.concepts.find(c => c.id === newConcept);
     if (!concept) {
-      open(createPlayDocV4(teamId, formation), { kind: 'new' }, true);
+      open(forTeam(createPlayDocV4(teamId, formation)), { kind: 'new' }, true);
       return;
     }
     const { play: created, missing } = playFromConceptV4(teamId, concept, formation);
-    open(created, { kind: 'new' }, true);
+    open(forTeam(created), { kind: 'new' }, true);
     if (missing.length) setBanner({ kind: 'error', text: `${concept.name} needs a receiver this formation does not have (${missing.join(', ')}). Those assignments were left out.` });
   };
 
@@ -412,20 +424,23 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
                 setNewFormation(e.target.value);
                 if (newConcept.startsWith('staff:')) setNewConcept('');
               }}>
-                {LIBRARY.formations.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                {TEMPLATES.formations.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </div>
             <div className="pb4-row">
               <label htmlFor={`${ids}-nc`}>Start from</label>
               <select id={`${ids}-nc`} className="pb2-select" value={newConcept} onChange={e => setNewConcept(e.target.value)}>
                 <option value="">Blank play</option>
-                {LIBRARY.concepts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {TEMPLATES.concepts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 <optgroup label="Staff concepts · review before use">
                   {PASS_INSTALLS.filter(c=>c.formation === (newFormation==='trips-right' ? 'trips' : newFormation)).map(c=>
                     <option key={c.id} value={'staff:'+c.id}>{c.name} · staff</option>)}
                 </optgroup>
               </select>
             </div>
+            {(newConcept.startsWith('staff:') || isDraftTemplate(TEMPLATES, newFormation, newConcept)) && (
+              <span className="pb2-tag">Draft — Coach Verify</span>
+            )}
             <button type="button" className="pb2-btn pb2-primary" onClick={startNew} disabled={!newFormation}>New play</button>
           </div>
 
@@ -440,7 +455,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
               <option value="strong">Strong side</option><option value="weak">Weak side</option>
             </select>
             <button type="button" className="pb2-btn pb2-primary" onClick={() => {
-              open(newZoneRehearsal(teamId, side), { kind: 'new' }, true);
+              open(forTeam(newZoneRehearsal(teamId, side)), { kind: 'new' }, true);
               setRehearse(true);
             }}><Box size={18} />Try Inside Zone</button>
           </section>
@@ -507,6 +522,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
         <strong>{teamName}</strong>
         <span>{source.kind === 'stored' ? `Revision ${source.revision}` : 'New play'}</span>
         <span>{time === null ? 'Editing' : '2D playback'}</span>
+        <span>{install.badge}</span>
         <span className="pb4-spacer" />
         <FootballLibrary play={play} trends={trends} />
         <span className="pb4-state" role="status">
@@ -528,14 +544,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
           <button type="button" className="pb2-btn" aria-label="Flip" title="Mirror the play" onClick={() => edit(flipPlay)}><FlipHorizontal2 size={18} /></button>
         </div>
         <div className="pb4-row pb4-defense">
-          <select className="pb2-select" aria-label="Ball hash" value={play.ball.hash} onChange={e => {
-            const hash = e.target.value as PlayDocV4['ball']['hash'];
-            edit(p => setBall(p, hash));
-          }}>
-            <option value="left">Left hash</option>
-            <option value="middle">Middle</option>
-            <option value="right">Right hash</option>
-          </select>
+          <HashPicker play={play} edit={edit}/>
           <label className="pb2-sr" htmlFor={`${ids}-def`}>Defense shown</label>
           <select
             id={`${ids}-def`}
@@ -544,12 +553,12 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
             onChange={e => { const value = e.target.value; edit(p => setDefense(p, value ? (value as CoverageId) : null)); }}
           >
             <option value="">No defense</option>
-            {COVERAGES.map(c => <option key={c.id} value={c.id}>{c.name}{c.verification.status !== 'verified' ? ' · staff' : ''}</option>)}
+            {teachingLibrary().coverages.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div className="pb4-tools" role="group" aria-label="Play actions">
           <button type="button" className="pb2-btn" aria-label="Duplicate" title="Duplicate" onClick={() => duplicate(play, source.kind === 'stored' ? source.id : 'unsaved')}><Copy size={17} /></button>
-          <button type="button" className="pb2-btn" aria-label="Print play card" title="Print play card" onClick={() => window.print()}><Printer size={18} /></button>
+          <PrintActions play={play} format={format} choose={setFormat} print={() => window.print()} />
           {source.kind === 'stored' && (
             <button type="button" className="pb2-btn pb4-danger" aria-label="Delete" title="Delete" disabled={!!busy} onClick={() => setConfirmDelete({ id: source.id, name: play.name, revision: source.revision })}><Trash2 size={17} /></button>
           )}
@@ -567,6 +576,9 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
       </header>
 
       {banners}
+      <SplitNote play={play}/>
+      <StaffPanel play={play} edit={edit}/>
+      <InstallNotice play={play}/>
       {rehearse && <RehearsalDialog play={play} initialPlayer={selected} initialTime={time ?? 0}
         context={dirty || source.kind === 'new' ? 'Unsaved draft' : 'Playbook · Rev ' + source.revision}
         onClose={(id, cursor) => {
@@ -770,9 +782,8 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
         </aside>
       </div>
 
-      <div className="pb4-print" aria-hidden="true">
-        <PlayCard play={play} teamName={teamName} draft={dirty || source.kind === 'new'} />
-      </div>
+      <PrintOutput play={play} teamName={teamName} draft={dirty || source.kind === 'new'} format={format}
+        latestRevision={source.kind === 'stored' ? plays.find(p => p.id === source.id)?.revision : undefined} />
     </div>
   );
 };

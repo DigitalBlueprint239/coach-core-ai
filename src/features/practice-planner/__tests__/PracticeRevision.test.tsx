@@ -176,6 +176,7 @@ describe('Practice links to saved revisions', () => {
     await click('Close rehearsal');
     expect(card).toHaveTextContent('Original teaching point');
     expect(card).not.toHaveTextContent('Inside Zone revised');
+    expect(card).toHaveTextContent('Superseded — reprint');
     expect(env.reads).toEqual([revisionPath, 'plays/run', revisionPath, newerPath]);
     expect(env.records.get(planPath)?.focusPlay).toEqual(storedLink);
     expect(env.writes).toEqual([]);

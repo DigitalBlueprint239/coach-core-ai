@@ -84,7 +84,7 @@ fs.mkdirSync(dir,{recursive:true});
     await click('My plays (1)');
     await field('Play name').fill(name+' B');
     await click('Save play');
-    await box.locator('summary').click();
+    await box.getByText('Coach notes and files', {exact:true}).click();
     const file=field('Import demo play (V4 JSON)');
     const pending=p.waitForEvent('download');
     await click('Export V4 JSON');

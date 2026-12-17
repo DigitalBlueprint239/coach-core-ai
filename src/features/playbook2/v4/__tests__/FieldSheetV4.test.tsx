@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assignRoute, createPlayDocV4, FIELD_PROFILES, flipPlay, resolveGeometry, setBall, setDefense, setLabel, type PlayDocV4,
 } from '../../../../football-core';
+import { withFilmChoices } from '../../../../football-core/filmInstall';
+import { installPass } from '../../../../football-core/passInstall';
+import { applyProtection } from '../../../../football-core/protection';
+import { resolveLivePlay } from '../../../../football-core/livePlay';
 import { SPREAD_FORMATIONS } from '../../../../football-core/content/formations.spread';
 import { pathD, sx, sy } from '../../field/geometry';
 import { FieldSheetV4 } from '../FieldSheetV4';
@@ -132,4 +136,22 @@ describe('the ball-relative editor and print sheet', () => {
     }
     expect(onMovePlayer.mock.calls.map(([, pt]) => pt.x)).toEqual(hash === 'left' ? [-17.5, 35.5] : [-35.5, 17.5]);
   });
+});
+
+it('shows the projected Lion and conditional RB paths on the card, preserving edit handles on the drawing',()=>{
+  const raw=applyProtection(installPass(setDefense(doubles(),'cover-2'),'slant-flat'),{kind:'half-slide',side:'right'});
+  const play=withFilmChoices(raw,{sf_concept_variant:'dragon_lion_split',
+    sf_protection_package:'six_man_half_slide_check_release',sf_mfo_and_inside_help_rule:'switch_to_lion_side_vs_2high'});
+  const {container,rerender}=render(<FieldSheetV4 play={play} readOnly/>);
+  const model=resolveLivePlay(play);
+  const inside=play.players.find(p=>p.role==='H')!;
+  const rb=play.players.find(p=>p.role==='RB')!;
+  const route=(id:string)=>container.querySelector('[data-player="'+id+'"][data-testid="route"]');
+  expect(route(inside.id)).toHaveAttribute('d',pathD(model.paths[inside.id]));
+  expect(route(rb.id)).toHaveAttribute('d',pathD(model.paths[rb.id]));
+  expect(line(container,inside.id).getAttribute('aria-label')).toContain('Lion');
+  expect(line(container,rb.id).getAttribute('aria-label')).toContain('Check and release');
+  rerender(<FieldSheetV4 play={play} onSelect={()=>{}}/>);
+  expect(route(rb.id)).toBeNull();
+  expect(route(inside.id)).toHaveAttribute('d',pathD(resolveGeometry(raw).routes.find(r=>r.playerId===inside.id)!.path));
 });

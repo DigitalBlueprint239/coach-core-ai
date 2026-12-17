@@ -2,9 +2,9 @@
 export { LEVEL_ORDER } from './types';
 export type {
   Assignment, Concept, Coverage, CoverageId, Defender, DefenderRole, Formation, FormationPlayer, Front, Level,
-  Library, Matchup, OffenseRole, ReadStep, RouteId, Slot, Source, Verification, Yards,
+  Library, Matchup, OffenseRole, ReadStep, RouteId, Slot, Source, Verification, ReviewRecord, ReviewCredential, Yards,
 } from './types';
-export { isPublishable } from './verification';
+export { isPublishable, hasHumanReview, weakestStatus, STATUS_BADGE } from './verification';
 export { mirrorFormation, slotsFor, strengthOf, validateFormation } from './formations';
 export { DEFAULT_RULE_PROFILE, RULE_PROFILES, ruleProfile } from './rules';
 export type { RuleProfile } from './rules';
@@ -16,7 +16,7 @@ export { recommend } from './assistant';
 export type { OpponentProfile, Recommendation } from './assistant';
 export { applyTerminology, labelFor } from './terminology';
 export type { Terminology } from './terminology';
-export { applyDecisions, committedDecisions, draftQueue, fullLibrary, publishedLibrary } from './library';
+export { applyDecisions, committedDecisions, draftQueue, fullLibrary, teachingLibrary, publishedLibrary } from './library';
 export type { ContentDecision, DraftItem } from './library';
 export { hasErrors } from './findings';
 export type { Evaluation, Finding, FindingSeverity, RuleBasis } from './findings';

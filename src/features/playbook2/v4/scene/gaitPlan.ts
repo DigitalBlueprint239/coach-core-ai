@@ -25,7 +25,7 @@ export function gaitPlan(play: PlayDocV4, fit: boolean, model = resolveRehearsal
   const offense = new Map<string, (time: number) => FootPose>();
   const defense = new Map<string, (time: number) => FootPose>();
   const pass = !!at(0).motion.pass;
-  const runEnd = pass || model.finish ? model.duration : Math.min(model.duration, ZONE_CLOCK.landmark);
+  const runEnd = pass || model.finish || model.liveMotion ? model.duration : Math.min(model.duration, ZONE_CLOCK.landmark);
   const contact = at(Math.min(runEnd,pass ? .95 : ZONE_CLOCK.combo)).motion.contacts;
   const engaged = {
     offense:new Set(contact.filter(c=>c.weight>.45).map(c=>c.offenseId)),

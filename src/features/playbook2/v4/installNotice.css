@@ -1,0 +1,36 @@
+.cc-install {
+  margin-block: .65rem;
+  padding: .7rem 1rem;
+  border-inline-start: .25rem solid #d59b35;
+  background: #fff8e7;
+  color: #273348;
+  font: 500 .95rem/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.cc-install p { margin: .4rem 0 .15rem; color: inherit; }
+.cc-install b, .cc-install small { display: block; color: inherit; }
+.cc-install summary { cursor: pointer; padding: .4rem 0; font-weight: 650; }
+.cc-install button {
+  background: #163b57;
+  color: white;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  font: inherit;
+  min-height: 44px;
+  padding: .4rem .85rem;
+  margin: .4rem .5rem .4rem 0;
+  white-space: normal;
+  cursor: pointer;
+}
+.cc-install button:focus-visible { outline: 3px solid #006e9e; outline-offset: 2px; }
+/* Keep resolved decisions under More tools during the full-screen rep. */
+.ccr .cc-install {
+  background: #122133;
+  color: #f4f8fb;
+  border-color: #ffa25e;
+  margin: 0;
+}
+.ccr .cc-install button { border-color: #63869c; }
+.ccr .cc-install button:focus-visible { outline-color: #ffa25e; }
+.ccr-simple .cc-install:has(> details:only-child) { display: none; }
+@media print { .cc-install { display: none; } }

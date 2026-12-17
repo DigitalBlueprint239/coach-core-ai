@@ -1,7 +1,7 @@
-// The library (spec §5.1): verified plays and formations, each with a diagram, never a bare name.
-// Only publishedLibrary() content reaches coaches; "Use this" always hands back the coach's own copy.
+// The library (spec §5.1): reviewed plays and formations, each with a diagram, never a bare name.
+// Staff examples are separate from published recommendations. Every card carries its weakest status.
 import React, { useId, useMemo, useState } from 'react';
-import { LEVEL_ORDER, applyConcept, applyTerminology, publishedLibrary } from '../../../football-core';
+import { LEVEL_ORDER, applyConcept, applyTerminology, publishedLibrary, teachingLibrary, STATUS_BADGE, weakestStatus } from '../../../football-core';
 import type { Concept, Formation, Level, Library } from '../../../football-core';
 import { MiniDiagram } from '../field/MiniDiagram';
 import { newBlankPlay, playFromConcept, type PlayV2, type TeamPlaybookSettings } from '../playModel';
@@ -11,7 +11,7 @@ export type LibraryViewProps = {
   teamId: string;
   onUse(play: PlayV2): void;
   onClose(): void;
-  /** Defaults to publishedLibrary(); whatever is passed is filtered through publishedLibrary() again. */
+  /** Optional source library. Rejected items are excluded from both views. */
   library?: Library;
 };
 
@@ -22,14 +22,15 @@ type Tab = 'plays' | 'formations';
 
 export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUse, onClose, library }) => {
   const ids = useId();
-  const lib = useMemo(() => publishedLibrary(library), [library]);
+  const [examples, showExamples] = useState(false);
+  const lib = useMemo(() => examples ? teachingLibrary(library) : publishedLibrary(library), [examples, library]);
   const [tab, setTab] = useState<Tab>('plays');
   const [level, setLevel] = useState<Level>(settings.level);
   const [beats, setBeats] = useState<string>('any');
   const [personnel, setPersonnel] = useState<string>('any');
   const t = (s: string) => applyTerminology(s, settings.terminology);
 
-  const own = settings.formations;
+  const own = useMemo(() => settings.formations.filter(f => f.verification.status !== 'rejected'), [settings.formations]);
   const allFormations = useMemo(() => [...own, ...lib.formations], [own, lib.formations]);
   const formationMatches = (f: Formation) =>
     (personnel === 'any' || f.personnel === personnel) && (f.id.startsWith('team:') || f.levels.includes(level));
@@ -79,6 +80,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUs
         ))}
       </div>
 
+      <label className="pb2-field">
+        <input type="checkbox" checked={examples} onChange={e => { showExamples(e.target.checked); setBeats('any'); }}/>
+        Include draft examples
+      </label>
       <div className="pb2-filters">
         <label className="pb2-field">
           <span>Level</span>
@@ -119,7 +124,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUs
       <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`} className="pb2-cards">
         {tab === 'plays' &&
           (playCards.length === 0 ? (
-            <p className="pb2-empty-text pb2-library-empty">No verified plays match these filters yet.</p>
+            <p className="pb2-empty-text pb2-library-empty">No reviewed plays match these filters yet.</p>
           ) : (
             playCards.map(({ concept, runs }) => (
               <article key={concept.id} className="pb2-card">
@@ -127,8 +132,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUs
                 <div className="pb2-card-body">
                   <h3 className="pb2-card-title pb2-display">{t(concept.name)}</h3>
                   <p className="pb2-card-meta">
-                    {LEVEL_NAME[concept.minLevel]} and up
-                    {beatsFor(concept).length > 0 && <> · Beats {beatsFor(concept).join(', ')}</>}
+                    <span className="pb2-tag">{STATUS_BADGE[weakestStatus([
+                      concept.verification, ...runs.map(run => run.formation.verification),
+                      ...lib.matchups.filter(m => m.concept === concept.id).flatMap(m => [
+                        m.verification, ...lib.coverages.filter(c => c.id === m.beats).map(c => c.verification),
+                      ]),
+                    ])]}</span> {LEVEL_NAME[concept.minLevel]} and up
+                    {beatsFor(concept).length > 0 && <> · {examples ? 'Compare with' : 'Beats'} {beatsFor(concept).join(', ')}</>}
                   </p>
                   <div className="pb2-card-actions">
                     {runs.map(({ formation }) => (
@@ -149,7 +159,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUs
           ))}
         {tab === 'formations' &&
           (formationCards.length === 0 ? (
-            <p className="pb2-empty-text pb2-library-empty">No verified formations match these filters yet.</p>
+            <p className="pb2-empty-text pb2-library-empty">No reviewed formations match these filters yet.</p>
           ) : (
             formationCards.map(f => (
               <article key={f.id} className="pb2-card">
@@ -158,7 +168,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ settings, teamId, onUs
                   <h3 className="pb2-card-title pb2-display">{t(f.name)}</h3>
                   <p className="pb2-card-meta">
                     {f.id.startsWith('team:') && <span className="pb2-yours">Yours</span>}
-                    {f.personnel} personnel · strength {f.strength}
+                    <span className="pb2-tag">{STATUS_BADGE[weakestStatus([f.verification])]}</span> {f.personnel} personnel · strength {f.strength}
                   </p>
                   <div className="pb2-card-actions">
                     <button

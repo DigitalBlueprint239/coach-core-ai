@@ -26,6 +26,8 @@ try {
     await page.waitForTimeout(1000);
   };
   await page.goto(file);
+  for (const choice of ['C to MIKE', 'LT to WILL', 'Leave DE-W unblocked by design']) await button(choice).click();
+  await button('3D').click();
   await button('Check a blocker').waitFor();
   await page.locator('canvas[data-joints="17"]').waitFor();
   await capture('studio');

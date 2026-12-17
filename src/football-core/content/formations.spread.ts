@@ -24,7 +24,7 @@ export const SPREAD_FORMATIONS: Formation[] = [
     strength: 'right',
     players: [...LINE, QB, RB_GUN, p('X', -19, -0.8, true), p('H', -13.5, -1.6), p('Y', 13.5, -1.6), p('Z', 19, -0.8, true)],
     levels: ['youth', 'jv', 'varsity'],
-    verification: { status: 'verified', sources: [GLAZIER_2X2, YFO_2X2_SPREAD] },
+    verification: { status: 'draft', note: 'Sourced, not coach-reviewed (CS-A). Draft — Coach Verify.', sources: [GLAZIER_2X2, YFO_2X2_SPREAD] },
   },
   {
     id: 'trips-right',
@@ -33,7 +33,7 @@ export const SPREAD_FORMATIONS: Formation[] = [
     strength: 'right',
     players: [...LINE, QB, RB_GUN, p('X', -19, -0.8, true), p('Y', 8.5, -1.6), p('H', 13.5, -1.6), p('Z', 19, -0.8, true)],
     levels: ['jv', 'varsity'],
-    verification: { status: 'verified', sources: [USAF_PRUITT_3X1, YFO_FLOOD_TRIPS] },
+    verification: { status: 'draft', note: 'Sourced, not coach-reviewed (CS-A). Draft — Coach Verify.', sources: [USAF_PRUITT_3X1, YFO_FLOOD_TRIPS] },
   },
   {
     id: 'trey-right',

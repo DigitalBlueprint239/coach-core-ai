@@ -142,6 +142,10 @@ try {
   };
   await button('Try Inside Zone').click();
   await dialog.waitFor();
+  const coachChoice = name => dialog.getByRole('button', {name, exact:true});
+  assert.equal(await coachChoice('3D').isEnabled(), false);
+  for (const choice of ['C to MIKE', 'LT to WILL', 'Leave DE-W unblocked by design']) await coachChoice(choice).click();
+  await coachChoice('Check a blocker').waitFor();
   await capture('inside-zone');
   await button('Check a blocker').click();
   await dialog.getByRole('button', { name: 'Defender NT', exact: true }).click();

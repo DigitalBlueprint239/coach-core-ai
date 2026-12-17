@@ -45,7 +45,7 @@ export const MATCHUPS: Matchup[] = [
     beats: 'cover-2',
     stressedDefender: 'Cornerback',
     reason: 'The cornerback has the flat and cannot also run with the corner route behind him.',
-    verification: { status: 'verified', sources: [GLAZIER_SMASH, WWTP_SMASH, USAF_READ_DEFENSES] },
+    verification: { status: 'draft', note: 'Sourced, not coach-reviewed (CS-A). Draft — Coach Verify.', sources: [GLAZIER_SMASH, WWTP_SMASH, USAF_READ_DEFENSES] },
   },
   {
     concept: 'mesh',

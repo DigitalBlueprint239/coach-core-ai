@@ -1,3 +1,4 @@
+import {policyKind, validPolicy, type StaffInstallPolicy} from './filmInstall';
 // Canonical play document v4. Pure functions only: no Firebase, no UI.
 // Specification: docs/smart-playbook/SCHEMA_V4.md (the single authoritative description of this contract).
 //
@@ -15,6 +16,9 @@ import type { Evaluation, Finding } from './findings';
 import { INTERPRETATION_V1, knownRouteV1, resolveSlotsV1, routeOffsetsV1 } from './interpretations/v1';
 import { isLineSlot, type BlockRule, type ConceptFamily, type ProtectionRule, type RunTrack } from './model';
 import { validatePlayDocV3 } from './playDocument';
+import { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, validMotionTiming, type MotionTiming } from './jurisdiction';
+import { isStaffVariation } from './ruleNode';
+export { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, type FieldProfile } from './jurisdiction';
 import { DEFAULT_RULE_PROFILE, RULE_PROFILES } from './rules';
 import { LEVEL_ORDER } from './types';
 import type { CoverageId, DefenderRole, Formation, Level, OffenseRole, ReadStep, RouteId, Yards } from './types';
@@ -22,14 +26,6 @@ import type { CoverageId, DefenderRole, Formation, Level, OffenseRole, ReadStep,
 export const PLAY_SCHEMA_VERSION_V4 = 4 as const;
 export const COORDINATE_PROFILE = 'cc-yards-v1' as const;
 export const MIGRATION_ID = 'v4-migrate@1' as const;
-
-/** Field dimensions a play was drawn against. Versioned like rule profiles: a change is a new id, never an edit. */
-export type FieldProfile = { id: string; name: string; widthYd: number; hashFromCenterYd: number };
-export const FIELD_PROFILES: Readonly<Record<string, FieldProfile>> = Object.freeze({
-  // 160 ft wide; high-school hash marks divide the field in thirds (53 ft 4 in apart).
-  'hs-11@1': { id: 'hs-11@1', name: 'High school 11-player', widthYd: 53.33, hashFromCenterYd: 8.89 },
-});
-export const DEFAULT_FIELD_PROFILE_ID = 'hs-11@1';
 
 // Storage limits. Generous for real football, small enough that a play, its revision copy and its published
 // snapshot each stay far below Firestore's 1 MiB document limit (see SCHEMA_V4.md, "Size and growth").
@@ -57,6 +53,8 @@ export type PlayPlayerV4 = {
   role: OffenseRole;
   at: Yards;
   onLine: boolean;
+  /** Explicit jersey. A display label is never interpreted as a roster number. */
+  jerseyNumber?: number;
   /** The coach's own label for this player in this play. Display only. */
   label?: string;
   /** Optional link to a roster entry. Reserved: nothing reads or writes roster data yet. */
@@ -73,7 +71,7 @@ export type AssignmentV4 =
   | { kind: 'run-track'; playerId: PlayerId; track: RunTrack }
   | { kind: 'block'; playerId: PlayerId; rule: BlockRule }
   | { kind: 'protect'; playerId: PlayerId; rule: ProtectionRule }
-  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId }
+  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId; timing?: MotionTiming }
   | { kind: 'read'; playerId: PlayerId; key: string; rule: string };
 
 export type ProvenanceV4 =
@@ -93,7 +91,9 @@ export type ProvenanceV4 =
 /** A source assignment migration could not bind to a player with certainty. Preserved verbatim, never drawn. */
 export type UnresolvedAssignment = { source: Record<string, unknown>; reason: string };
 
+export type RoleCue = {side:'offense'|'defense';id:string;en?:string;es?:string};
 export type PlayDocV4 = {
+  coachingCues?:RoleCue[];
   schemaVersion: 4;
   teamId: string;
   name: string;
@@ -113,6 +113,9 @@ export type PlayDocV4 = {
     rotation?: CoverageId;
     pressureIds?: string[];
   };
+  /** Explicit staff choices apply only to this team and the stored competition. */
+  installPolicy?: StaffInstallPolicy;
+  staffOverrides?: { teamId: string; jurisdictionId: string; choices: Record<string, string> };
   /** Optional staff calls. All references are to this revision's stable IDs. */
   install?: { id: string; version: 1 };
   protection?: { kind: 'full-slide' | 'half-slide' | 'big-on-big'; side: 'left' | 'right'; pointId?: string };
@@ -172,6 +175,7 @@ function assignmentProblem(a: unknown, ids: ReadonlySet<string>): string | null 
       return PROTECT_RULES.has(String(a.rule)) ? null : 'protection rule is not recognised';
     case 'motion':
       if (!MOTIONS.has(String(a.motion))) return 'motion is not recognised';
+      if (a.timing !== undefined && !validMotionTiming(a.timing)) return 'has invalid motion timing relative to the snap';
       return a.endsAtPlayerId === undefined || (typeof a.endsAtPlayerId === 'string' && ids.has(a.endsAtPlayerId)) ? null : 'motion ends at a player that is not in the play';
     case 'read':
       return isText(a.key, LIMITS.readChars) && isText(a.rule, LIMITS.readChars) ? null : 'read is malformed';
@@ -189,7 +193,7 @@ export function validatePlayDocV4(raw: unknown): string[] {
   if (!isText(raw.name, LIMITS.nameChars)) p.push(`name must be text of at most ${LIMITS.nameChars} characters.`);
   if (!isText(raw.notes, LIMITS.notesChars)) p.push(`notes must be text of at most ${LIMITS.notesChars} characters.`);
   if (raw.coordinateProfile !== COORDINATE_PROFILE) p.push(`coordinateProfile must be ${COORDINATE_PROFILE}.`);
-  if (typeof raw.fieldProfileId !== 'string' || !FIELD_PROFILES[raw.fieldProfileId]) p.push(`Unknown field profile: ${String(raw.fieldProfileId)}`);
+  if (typeof raw.fieldProfileId !== 'string' || !Object.hasOwn(FIELD_PROFILES, raw.fieldProfileId)) p.push(`Unknown field profile: ${String(raw.fieldProfileId)}`);
   if (typeof raw.ruleProfileId !== 'string' || !RULE_PROFILES[raw.ruleProfileId]) p.push(`Unknown rule profile: ${String(raw.ruleProfileId)}`);
   if (!isObj(raw.ball) || !['left', 'middle', 'right'].includes(String(raw.ball.hash))) p.push('ball.hash must be left, middle or right.');
   const f = raw.formation;
@@ -209,6 +213,8 @@ export function validatePlayDocV4(raw: unknown): string[] {
       if (!OFFENSE_ROLES.has(String(pl.role))) p.push(`Player ${pl.id} has an unknown role.`);
       if (!isYards(pl.at)) p.push(`Player ${pl.id} has no valid position.`);
       if (typeof pl.onLine !== 'boolean') p.push(`Player ${pl.id} must say whether he is on the line.`);
+      if (pl.jerseyNumber !== undefined && (typeof pl.jerseyNumber !== 'number' || !Number.isInteger(pl.jerseyNumber) ||
+          pl.jerseyNumber < 0 || pl.jerseyNumber > 99)) p.push('Player ' + pl.id + ' needs a jersey number from 0 to 99.');
       if (pl.label !== undefined && !isText(pl.label, 12)) p.push(`Player ${pl.id} has a label longer than 12 characters.`);
       if (pl.rosterRef !== undefined && !isText(pl.rosterRef, 128)) p.push(`Player ${pl.id} has a malformed roster reference.`);
     }
@@ -255,6 +261,27 @@ export function validatePlayDocV4(raw: unknown): string[] {
     }
   }
 
+  if (raw.installPolicy !== undefined) {
+    const family = policyKind(raw.concept,raw.install);
+    if (!validPolicy(raw.installPolicy,family)) p.push('Invalid coaching options for this play.');
+  }
+  if(raw.coachingCues!==undefined){
+    const seen=new Set<string>();
+    if(!Array.isArray(raw.coachingCues)||raw.coachingCues.length>44||raw.coachingCues.some(c=>{
+      if(!isObj(c)||Object.keys(c).some(k=>!['side','id','en','es'].includes(k))||typeof c.id!=='string'||
+        !(c.side==='offense'?ids.has(c.id):c.side==='defense'&&defenders.has(c.id))||
+        ![c.en,c.es].some(Boolean)||[c.en,c.es].some(s=>s!==undefined&&(typeof s!=='string'||s.length>180||/[\p{Cc}]/u.test(s))))return true;
+      const key=c.side+'/'+c.id;
+      if(seen.has(key))return true;
+      seen.add(key);return false;
+    }))p.push('Check the player, unit and wording for each position cue.');
+  }
+  const overrides = raw.staffOverrides;
+  if (overrides !== undefined && (!isObj(overrides) || overrides.teamId !== raw.teamId ||
+      overrides.jurisdictionId !== raw.ruleProfileId || !isObj(overrides.choices) ||
+      Object.entries(overrides.choices).some(([nodeId, choice]) => !isStaffVariation(nodeId, choice)))) {
+    p.push('Staff choices must match the current team, jurisdiction and supported variations.');
+  }
   const { install, protection, releases, hot } = raw;
   if (install !== undefined && (!isObj(install) || !isText(install.id, 48) || !install.id || install.version !== 1))
     p.push('Unsupported pass installation.');
@@ -312,7 +339,10 @@ export function playBytes(play: unknown): number {
 
 /** A new, empty v4 play on a formation. Player ids are issued in formation order: p1, p2, … */
 export function createPlayDocV4(teamId: string, formation: Formation, name = 'New play'): PlayDocV4 {
-  const players: PlayPlayerV4[] = formation.players.map((pl, i) => ({ id: `p${i + 1}`, role: pl.role, at: { x: pl.at.x, y: pl.at.y }, onLine: pl.onLine }));
+  const players: PlayPlayerV4[] = formation.players.map((pl, i) => ({
+    id: `p${i + 1}`, role: pl.role, at: { ...pl.at }, onLine: pl.onLine,
+    ...(pl.jerseyNumber !== undefined && { jerseyNumber: pl.jerseyNumber }),
+  }));
   return {
     schemaVersion: 4,
     teamId,
@@ -379,7 +409,10 @@ export function formationOf(play: PlayDocV4): Formation {
     name: play.formation.name,
     personnel: play.formation.personnel,
     strength: play.formation.strength,
-    players: play.players.map(pl => ({ role: pl.role, at: { ...pl.at }, onLine: pl.onLine })),
+    players: play.players.map(pl => ({
+      role: pl.role, at: { ...pl.at }, onLine: pl.onLine,
+      ...(pl.jerseyNumber !== undefined && { jerseyNumber: pl.jerseyNumber }),
+    })),
     levels: [play.level],
     verification: { status: 'draft', sources: [], note: 'Alignment taken from a saved play.' },
   };
@@ -567,4 +600,20 @@ export function readPlayDocumentV4(raw: unknown, id?: string): ReadPlayV4 {
       ? 'Version-1 play (pixel drawing): it has no football coordinates, so it cannot be read as football data.'
       : `Unknown play version: ${String(version)}`,
   );
+}
+
+export function roleCue(play:PlayDocV4,side:RoleCue['side'],id:string) {
+  return play.coachingCues?.find(c=>c.id===id&&c.side===side);
+}
+export function setRoleCue(play:PlayDocV4,side:RoleCue['side'],id:string,lang:'en'|'es',text:string):PlayDocV4 {
+  if(!(side==='offense'?play.players:play.defense?.defenders)?.some(p=>p.id===id)||text.length>180||/[\p{Cc}]/u.test(text))return play;
+  const cue:RoleCue={side,id,...roleCue(play,side,id)};
+  if(text.trim())cue[lang]=text;
+  else delete cue[lang];
+  const next={...play,coachingCues:play.coachingCues?.filter(c=>c.side!==side||c.id!==id)??[]};
+  if(cue.en||cue.es)next.coachingCues.push(cue);
+  if(next.coachingCues.length)return next;
+  const copy={...play};
+  delete copy.coachingCues;
+  return copy;
 }

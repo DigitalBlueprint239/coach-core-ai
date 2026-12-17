@@ -1,0 +1,20 @@
+.pb4-print-actions { display:flex; flex-wrap:wrap; align-items:stretch; gap:4px; }
+.pb4-print-actions select { min-height:42px; border:1px solid #7c8998; border-radius:6px; background:white; color:#142539; font:inherit; padding-inline:6px; }
+.pb4-print-actions small { flex-basis:100%; }
+.pb4-tools .pb4-print-actions { gap:0; }
+.pb4-tools .pb4-print-actions select { border-radius:0; font-size:14px; }
+.pb4 .pb4-tools { flex-wrap:wrap; }
+.pb4-stamp { font-size:9pt; padding-block:5pt; border-top:1px solid currentColor; margin-top:6pt; overflow-wrap:anywhere; break-inside:avoid; }
+@media print {
+  .pb4-print-actions { display:none!important; }
+  .pb4-print { font-family:Arial, Helvetica, sans-serif; }
+  .pb4-print .pb4-card-title { letter-spacing:-.02em; }
+  .pb4-print .pb4-card-table th:first-child { width:15%; }
+  .pb4-output { max-width:100%; padding:6pt; break-inside:avoid; border:1pt solid; box-sizing:border-box; font:10pt/1.25 sans-serif; overflow-wrap:anywhere; }
+  .pb4-output h2 { font-size:15pt; margin:3pt 0; }
+  .pb4-output p { margin:0; }
+  .pb4-wristband { width:3.5in; }
+  .pb4-belt-card { width:5in; }
+  .pb4-output .pb4-stamp { font-size:8pt; padding-bottom:0; }
+  .pb4-print .pb4-scout .pb2-sheet { max-height:65vh; }
+}

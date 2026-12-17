@@ -1,0 +1,52 @@
+.cc-staff {
+  --book-ink: #122c40;
+  --book-border: #b5c9d6;
+  border: 1px solid var(--book-border);
+  background: #f4f9fc;
+  color: var(--book-ink);
+  border-radius: .65rem;
+  width: 100%;
+  margin: .7rem 0;
+  padding: 0 .9rem;
+  box-sizing: border-box;
+  font: 500 .94rem/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.cc-staff summary { font-weight: 750; cursor: pointer; padding: .75rem 0; color: var(--book-ink); }
+.cc-staff summary span { font-size: .86rem; font-weight: 550; margin-inline-start: .7rem; color: #365677; }
+.cc-staff details { border-top: 1px solid var(--book-border); margin-top: .8rem; }
+.cc-staff fieldset { border: none; padding: .4rem 0; margin: .7rem 0; min-width: 0; }
+.cc-staff legend { padding: 0; color: var(--book-ink); font-weight: 750; }
+.cc-staff .cc-staff-row { display: flex; gap: .65rem; align-items: end; flex-wrap: wrap; margin-bottom: .6rem; }
+.cc-staff .cc-jerseys { display: grid; grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: .45rem; }
+.cc-staff p { color: #38536b; margin: .3rem 0 .75rem; font-size: .9rem; }
+.cc-staff p[role=alert] { color: #982b12; }
+.cc-staff label { display: grid; flex: 1 1 11rem; min-width: 0; gap: .2rem; font-weight: 650; color: var(--book-ink); }
+.cc-staff select, .cc-staff input, .cc-staff button {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: .5rem .65rem;
+  border-radius: .5rem;
+  color: var(--book-ink);
+  background: #fff;
+  border: 1px solid #68889e;
+  min-height: 44px;
+  min-width: 0;
+  font: inherit;
+}
+.cc-staff button { background: #163d58; color: #fff; cursor: pointer; font-weight: 650; }
+.cc-staff button:disabled { color: #536170; background: #e6edf4; cursor: default; }
+.cc-staff :focus-visible { outline: 3px solid #006aaa; outline-offset: 2px; }
+.cc-staff [role=group] button { margin: .4rem .5rem .65rem 0; }
+.cc-splits { max-width: 76ch; line-height: 1.5; }
+@media(max-width: 540px) {
+  .cc-staff summary span { display: block; margin-inline-start: 1rem; }
+  .cc-staff .cc-staff-row > * { width: 100%; }
+}
+@media print { .cc-staff, .cc-splits { display: none; } }
+
+.pb-hash { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; margin-block:.6rem; }
+.pb-hash label { font-size: .94rem; font-weight: 700; }
+.pb-hash select { color: #17344f; background: white; border: 1px solid #658097; border-radius:.45rem; min-height:44px; padding:.5rem; }
+.pb-hash p { margin:0; }
+@media print { .pb-hash { display: none; } }

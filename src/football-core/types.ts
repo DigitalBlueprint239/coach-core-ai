@@ -19,13 +19,23 @@ export type Source = {
   kind: 'association' | 'book' | 'college-pro' | 'coaching-education';
 };
 
+export const REVIEW_CREDENTIALS = Object.freeze([
+  'youth-tackle-coach', 'hs-position-coach', 'hs-coordinator', 'hs-head-coach', 'certified-official',
+] as const);
+export type ReviewCredential = typeof REVIEW_CREDENTIALS[number];
+export type ReviewRecord = {
+  reviewerId: string;
+  reviewedAt: string;
+  reviewCredential: ReviewCredential;
+};
+
 export type Verification =
-  | { status: 'verified'; sources: Source[] }
+  | ({ status: 'verified'; sources: Source[] } & ReviewRecord)
   | { status: 'draft'; sources: Source[]; note: string }
   | { status: 'approved'; reviewer: string; date: string; sources: Source[] }
   | { status: 'rejected'; reviewer: string; date: string; reason: string };
 
-export type FormationPlayer = { role: OffenseRole; at: Yards; onLine: boolean };
+export type FormationPlayer = { role: OffenseRole; at: Yards; onLine: boolean; jerseyNumber?: number };
 
 export type Formation = {
   id: string;

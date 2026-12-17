@@ -1,7 +1,8 @@
 // Teaching decisions for a live rehearsal. Read the actual defensive movement up to
 // the release decision. Only offensive route geometry may be sampled beyond it.
+import { projectSlantPolicy, slantPlan } from './slantPolicy';
 import { inspectPlayV4 } from './checksV4';
-import { passOptions } from './passInstall';
+import { passOptions, slantFlatKeys } from './passInstall';
 import type { PlayDocV4 } from './playDocumentV4';
 import { hotAnswer } from './pressure';
 import { teachingMotion } from './teachingMotion';
@@ -66,13 +67,15 @@ function progression(options: Window[]) {
     options.reduce((best, w) => w.room > best.room ? w : best);
 }
 
-export function passDecision(play: PlayDocV4, model: Rehearsal): PassDecision | undefined {
+export function passDecision(play: PlayDocV4, model: Rehearsal, onHold?: (reason:string)=>void): PassDecision | undefined {
+  play = projectSlantPolicy(play);
   const pocket = model.pass, defense = play.defense;
   const shell = defense?.rotation ?? defense?.coverageId;
   const qb = play.players.find(p => p.role === 'QB');
   if (!pocket || !defense || !shell || !qb || !model.routes.length) return;
   const { qb: read, protection } = inspectPlayV4(play);
   if (!protection?.valid || !['install', 'coach'].includes(read.kind)) return;
+  const plan = read.kind==='install' ? slantPlan(play) : undefined;
   const free = protection.freeIds;
   const hot = free.length > 0;
   // The saved hot answer is keyed to one exact drawing and pressure threat.
@@ -91,9 +94,13 @@ export function passDecision(play: PlayDocV4, model: Rehearsal): PassDecision | 
   const finish = (primary: Window, pick: Window, key: {id: string} | undefined, reason: string): PassDecision | undefined => {
     if (!(pick.aim.y > from.y) || !Number.isFinite(pick.arrival)) return;
     const option = read.options.find(o => o.id === pick.id);
-    if (!option) return;
+    // The checked release is conditional on a clear scan, so it is never a
+    // stored hot answer. Only the rehearsal can supply this extra track.
+    const name = plan && !hot && model.jobs[pick.id]?.title;
+    if (!option && !name) return;
+    const target = option?.role ?? 'RB';
     return { primaryId: primary.id, targetId: pick.id, keyId: key?.id, readAt, release,
-      aim: pick.aim, arrival: pick.arrival, hot, reason: reason + ' · ' + option.role + ' ' + option.name };
+      aim: pick.aim, arrival: pick.arrival, hot, reason: reason + ' · ' + target + ' ' + (name || option!.name) };
   };
   if (hot) {
     const target = find(play.hot!.playerId);
@@ -125,14 +132,63 @@ export function passDecision(play: PlayDocV4, model: Rehearsal): PassDecision | 
 
   switch (install.call.id) {
     case 'slant-flat': {
-      const key = man ? corner : flat;
+      const keys = slantFlatKeys(shell);
+      const key = byRole(keys.key);
+      const help = keys.help && byRole(keys.help);
+      // Picking up the blitz does not replace a vacated coverage assignment.
+      // A current hot answer or coach progression has already been handled above.
+      if (!key || (keys.help && !help)) return;
       const inside = man
-        ? !!key && outside(key.at) > outside(one.aim)
-        : !!key && widening && outside(key.at) >= outside(one.aim) - 1;
+        ? outside(key.at) > outside(one.aim)
+        : widening && outside(key.at) >= outside(one.aim) - 1;
+      if (plan) {
+        const open = (w:Window) => w.room >= 1.35 && w.separation >= .95;
+        const rb = play.players.find(p=>p.role==='RB');
+        const outlet = rb && plan.protection!=='full_slide_no_rb_checkdown' ? find(rb.id) : undefined;
+        const lion = plan.twoHigh && plan.answer==='switch_to_lion_side_vs_2high';
+        // The wall is a specific teaching reaction, not a universal quarters rule.
+        // Measure its actual leverage relative to the lane at this read time.
+        const wall = plan.twoHigh ? byRole(shell==='cover-2'?'SAM':'SS') : help;
+        const walled = !!wall && distance(wall.at,one.aim)<2.35;
+        const slant = open(one) && !walled;
+        const cue = 'Key '+key.role+'. '+(wall?'Check '+(shell==='cover-4'?'MIKE and ':'')+wall.role+' inside. ':'');
+        if(plan.needsOutlet && !(slant && inside)) {
+          onHold?.(cue+'The staff outlet is unavailable. Protect the ball and confirm a replacement.');
+          return;
+        }
+        if (!lion && slant && (inside || !open(two))) return finish(one,one,key,cue+'The slant has space.');
+        if (!lion && slant && open(two)) return finish(one,two,key,cue+'Take the open flat.');
+        const fallback = 'The slant window is closed. ';
+        let options: Window[] = [];
+        let reason = fallback;
+        if (lion && plan.lion) {
+          options=[four,three];
+          reason='Two high. Work the double slants on the Lion side.';
+        } else if(plan.answer==='reset_backside_slant_flat' && !plan.lion) {
+          options=[three,four];
+          reason+='Reset to the weak pair.';
+        } else if(plan.answer==='checkdown_to_rb') {
+          options=outlet?[outlet]:[];
+          reason+='The back is clear of protection.';
+        } else if(plan.answer==='work_flat_or_checkdown') {
+          options=outlet?[two,outlet]:[two];
+          reason+='Look underneath.';
+        } else if(!plan.answer || plan.answer==='switch_to_lion_side_vs_2high'&&!plan.twoHigh) {
+          options=[two];
+          reason+='Look at the flat.';
+        }
+        const pick=options.find(open);
+        if(pick)return finish(one,pick,key,cue+reason);
+        onHold?.(cue+(lion?'No safe Lion throw. ':fallback)+
+          (plan.answer==='throwaway_protect_ball'?'Protect the ball. Check the rules before attempting a throwaway.':
+            'No clear staff outlet. Keep the ball secure and review the next answer.'));
+        return;
+      }
       const pick = progression(inside ? [one, two] : [two, one]);
-      return finish(one, pick, key, pick === one ?
-        (man ? 'The corner trails outside. Lead the slant inside.' : 'The flat defender widens. Check inside help on the slant.') :
-        'The inside window is squeezed. Look outside.');
+      const cue = help ? 'Key ' + key.role + '. Check ' + help.role + ' inside. ' : '';
+      return finish(one, pick, key, cue + (pick === one ?
+        (man ? 'Check inside separation on the slant.' : 'Check the slant window.') :
+        'Check the flat outside.'));
     }
     case 'smash': {
       const squat = !!corner && corner.at.y < one.aim.y + 3 && !man;

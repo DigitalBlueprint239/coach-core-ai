@@ -7,7 +7,9 @@ import { listPlaysV2, loadTeamSettings, savePlayV2, saveTeamSettings } from '../
 import { savePlayDocV3 } from '../playStoreV3';
 import { playFromConcept } from '../playModel';
 import { newInsideZoneDraft } from '../run/insideZoneDraft';
-import { publishedLibrary } from '../../../football-core';
+import * as core from '../../../football-core';
+import { editorTemplates } from '../editorTemplates';
+import { reviewedFixture } from './reviewedFixture';
 
 const env = vi.hoisted(() => ({
   user: { uid: 'coach1', isAnonymous: false, email: 'c@example.com', displayName: 'Coach' } as unknown,
@@ -44,7 +46,15 @@ beforeEach(() => {
   env.team = { id: 't1', name: 'Eagles', ownerId: 'coach1' };
   setWidth(1440);
 });
-afterEach(() => setWidth(realWidth));
+afterEach(() => {
+  setWidth(realWidth);
+  vi.restoreAllMocks();
+});
+
+function withReviewedRecommendations() {
+  const published = core.publishedLibrary(reviewedFixture());
+  vi.spyOn(core, 'publishedLibrary').mockReturnValue(published);
+}
 
 const ready = async () => {
   render(<PlaybookScreen />);
@@ -57,8 +67,17 @@ const openMore = async (item: string) => {
 };
 
 describe('PlaybookScreen', () => {
+  it('keeps drawing available while recommendations and library items await review', async () => {
+    await ready();
+    expect(screen.getByTestId('title-block')).toHaveTextContent('SMASH');
+    expect(screen.getByText('Draft — Coach Verify')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    await openMore('Library');
+    expect(screen.getByText('No reviewed plays match these filters yet.')).toBeInTheDocument();
+  });
+
   it('does not grant access from a team-only browser draft or a non-owner team selection', async () => {
-    localStorage.setItem('pb2:draft:t1', JSON.stringify(playFromConcept('t1', publishedLibrary().concepts[0], publishedLibrary().formations[0])));
+    localStorage.setItem('pb2:draft:t1', JSON.stringify(playFromConcept('t1', editorTemplates().concepts[0], editorTemplates().formations[0])));
     env.team = { id: 't1', name: 'Eagles', ownerId: 'another' };
     const tab = render(<PlaybookScreen />);
     expect(screen.getByRole('alert')).toHaveTextContent(/Only the team owner/);
@@ -98,7 +117,7 @@ describe('PlaybookScreen', () => {
   });
 
   it('reopens a saved v2 Inside Zone draft from its research tags', async () => {
-    const formation = publishedLibrary().formations[0];
+    const formation = editorTemplates().formations[0];
     const saved = { ...newInsideZoneDraft('t1', formation), id: 'p42', createdBy: 'coach1' };
     vi.mocked(listPlaysV2).mockResolvedValue([saved]);
     await ready();
@@ -247,6 +266,7 @@ describe('PlaybookScreen', () => {
   });
 
   it('team terminology reaches the field labels and library cards', async () => {
+    withReviewedRecommendations();
     await ready();
     await openMore('Terminology');
     const h = screen.getByRole('textbox', { name: 'Your word for H (slot receiver)' });
@@ -264,6 +284,7 @@ describe('PlaybookScreen', () => {
   });
 
   it("the assistant draws the opponent's main coverage and Add opens the play to save", async () => {
+    withReviewedRecommendations();
     await ready();
     await openMore('New play');
     expect(document.querySelectorAll('[data-testid="defender"]')).toHaveLength(0);
@@ -275,7 +296,21 @@ describe('PlaybookScreen', () => {
     expect(document.querySelectorAll('[data-testid="route"]')).toHaveLength(4);
   });
 
+  it('never fills a missing recommendation formation with a draft template', async () => {
+    const reviewed = core.publishedLibrary(reviewedFixture());
+    vi.spyOn(core, 'publishedLibrary').mockReturnValue({ ...reviewed, formations: [] });
+    await ready();
+    await openMore('New play');
+    const cover2 = screen.getByRole('radiogroup', { name: 'Cover 2' });
+    await userEvent.click(within(cover2).getByRole('radio', { name: 'Mostly' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Smash to my playbook' }));
+    expect(screen.getByText('This play needs a compatible team or reviewed formation.')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-testid="route"]')).toHaveLength(0);
+    expect(savePlayV2).not.toHaveBeenCalled();
+  });
+
   it('team terminology reaches the read steps and the assistant reason', async () => {
+    withReviewedRecommendations();
     vi.mocked(loadTeamSettings).mockResolvedValueOnce({ terminology: { corner: 'flag', Smash: 'Eagle' }, level: 'jv', formations: [] });
     await ready();
     await waitFor(() => expect(screen.getByTestId('title-block')).toHaveTextContent('EAGLE'));
@@ -295,7 +330,7 @@ describe('PlaybookScreen', () => {
   };
 
   it('an unsaved play is labelled so it is not mistaken for a saved play with the same name', async () => {
-    const lib = publishedLibrary();
+    const lib = editorTemplates();
     const smash = lib.concepts.find(c => c.name === 'Smash')!;
     const saved = { ...playFromConcept('t1', smash, lib.formations[0]), id: 'p9', createdBy: 'coach1' };
     vi.mocked(listPlaysV2).mockResolvedValue([saved]);

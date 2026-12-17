@@ -1,8 +1,14 @@
+import { useTeamProfile } from '../playbook2/v4/staffStorage';
+import { HashPicker, SplitNote, StaffPanel } from '../playbook2/v4/StaffPanel';
+import { setJurisdiction } from '../../football-core/profileEdits';
 import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Copy, Download, FlipHorizontal2, PencilLine, Redo2, Undo2, X } from 'lucide-react';
 import { confirmProgression, inspectPlayV4 } from '../../football-core/checksV4';
-import { COVERAGES } from '../../football-core/content/defense.43';
+import { teachingLibrary } from '../../football-core/library';
+import { useInstall } from '../playbook2/v4/useInstall';
+import { InstallNotice } from '../playbook2/v4/InstallNotice';
+import { DemoPrintCards } from '../playbook2/v4/OutputCards';
 import { duplicatePlayDocV4, LIMITS, type PlayDocV4 } from '../../football-core/playDocumentV4';
 import { resolveLivePlay } from '../../football-core/livePlay';
 import {
@@ -33,6 +39,7 @@ function library() {
 }
 
 export function CoachDrafts({ play, rehearse }: Props) {
+  const defaults = useTeamProfile(play.teamId);
   const [shelf, refresh] = useState(library);
   const [start, open] = useState<Start>();
   const last = useRef<(DraftRef & { selected?: string }) | undefined>(undefined);
@@ -46,7 +53,7 @@ export function CoachDrafts({ play, rehearse }: Props) {
     else refresh(library());
   }
   return <div className="draft-launch">
-    <button type="button" aria-haspopup="dialog" onClick={() => open(copyOf(play, play.install?.id ?? play.concept?.id ?? 'example'))}>
+    <button type="button" aria-haspopup="dialog" onClick={() => open(copyOf(defaults.id ? setJurisdiction(play, defaults.id) : play, play.install?.id ?? play.concept?.id ?? 'example'))}>
       <PencilLine aria-hidden size={17}/> Edit a copy
     </button>
     {!!shelf.rows.length && <button type="button" aria-haspopup="dialog" onClick={resume}>My plays ({shelf.rows.length})</button>}
@@ -146,11 +153,12 @@ function Editor({ start, rows, done }: {
   const id = state.selected ?? play.players.find(p => routeOf(play, p.id))?.id ?? play.players[0].id;
   const ref = source.kind === 'stored' ? source : undefined;
   const older = ref && history.find(r => r.id === ref.id)?.revisions.length !== ref.revision;
-  const { qb, zone, findings } = useMemo(() => inspectPlayV4(play), [play]);
+  const install = useInstall(play);
+  const { qb, zone, findings } = useMemo(() => inspectPlayV4(install.projected), [install.projected]);
   const concern = findings.find(f => f.severity === 'error' || (!zone && f.code === 'assignment.missing'))?.message;
   const saved = !!ref && !dirty;
-  const canRun = useMemo(() => saved && !concern && qb.kind !== 'review' && !!resolveLivePlay(play).finish,
-    [saved, concern, qb.kind, play]);
+  const canRun = useMemo(() => saved && !concern && qb.kind !== 'review' && !install.paused('3d') &&
+    !!resolveLivePlay(install.projected).finish, [saved, concern, qb.kind, install]);
   const reason = invalid[0] || (!play.name.trim() ? 'Give this play a name.' : '');
   const guidance = concern || (qb.kind === 'review' ? 'Check the QB read below before rehearsal.' :
     saved && !canRun ? '2D only. A full finish is unavailable for these assignments.' : '');
@@ -212,6 +220,11 @@ function Editor({ start, rows, done }: {
       <button type="button" onClick={() => close()} aria-label="Close editor"><X aria-hidden size={20}/></button>
     </div>
     <div className="draft-body">
+      <span>{install.badge}</span>
+      <SplitNote play={play}/>
+      <StaffPanel play={play} edit={edit}/>
+      <InstallNotice play={play}/>
+      <DemoPrintCards play={play} draft={!saved} latestRevision={history.find(r => r.id === ref?.id)?.revisions.length}/>
       <div className="draft-meta">
         <label>Play name
           <input value={play.name} maxLength={LIMITS.nameChars}
@@ -235,14 +248,15 @@ function Editor({ start, rows, done }: {
           <p>Drag a player or route point. Arrow keys move it half a yard.</p>
         </div>
         <div className="draft-settings">
+          <label htmlFor={title+'-spot'}>Ball spot<HashPicker id={title+'-spot'} play={play} edit={edit}/></label>
           <PlayerEdits play={play} id={id} choose={choose} edit={edit}/>
           <label>Defense
             <select value={play.defense?.coverageId} onChange={e => {
               const next = e.target.value as CoverageId;
               edit(p => setDefense(p, next));
             }}>
-              {COVERAGES.filter(c => !zone || c.id !== 'cover-0').map(c =>
-                <option key={c.id} value={c.id}>{c.name}{c.verification.status === 'draft' ? ' · Draft' : ''}</option>)}
+              {teachingLibrary().coverages.filter(c => !zone || c.id !== 'cover-0').map(c =>
+                <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <p>4–3 Over teaching example. Defenders stay put when you move a player.</p>
@@ -272,7 +286,7 @@ function Editor({ start, rows, done }: {
     <div className="draft-foot">
       <div aria-live="polite">
         {message || reason || (older && !saved ? 'Duplicate to keep these edits as a new play.' : guidance)
-          || (saved ? 'Saved in this tab only.' : 'Saves in this tab only. The example stays unchanged.')}
+          || (saved ? 'Play saved in this tab. Rulebook saved separately.' : 'Play copies stay in this tab. Team calls stay in this browser.')}
       </div>
       <button type="button" className={!saved ? 'draft-cta' : ''} disabled={!!reason || saved || !!older} onClick={save}>Save play</button>
       <button type="button" className={saved ? 'draft-cta' : ''} disabled={!canRun} onClick={() => close(true)}>

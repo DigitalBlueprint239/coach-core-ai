@@ -181,7 +181,7 @@ describe('play-level edits', () => {
 
   it('the defensive look is resolved once and stored; clearing removes it', () => {
     const play = setDefense(fresh(), 'cover-2');
-    expect(play.defense).toMatchObject({ coverageId: 'cover-2', alignedBy: 'cc-align@1' });
+    expect(play.defense).toMatchObject({ coverageId: 'cover-2', alignedBy: 'cc-align@2' });
     expect(play.defense!.defenders).toHaveLength(11);
     expect(new Set(play.defense!.defenders.map(d => d.id)).size).toBe(11);
     const moved = movePlayer(play, 'p8', { x: 2, y: -3 });

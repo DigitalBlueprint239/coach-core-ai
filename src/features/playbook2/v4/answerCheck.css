@@ -1,0 +1,10 @@
+.cc-answer-check { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; flex:1; min-width:0; }
+.cc-answer-check label { flex:1 1 14rem; min-width:0; }
+.cc-answer-check input { box-sizing:border-box; display:block; width:100%; min-height:44px; margin-top:6px; padding:8px 10px; border-radius:6px; border:1px solid #74849b; color:#142539; background:white; font:inherit; font-size:16px; }
+.cc-answer-check p { flex:1 1 100%; overflow-wrap:anywhere; }
+.simple .ccr-simple .ccr-decision .cc-answer-check { grid-column:1/-1; }
+.cc-answer-check button { min-height:44px; }
+@media (max-width:740px) {
+  .simple .ccr-simple .ccr-decision:has(.cc-answer-check) { grid-template-columns:1fr; }
+  .ccr .cc-answer-check label { flex-basis:10rem; }
+}

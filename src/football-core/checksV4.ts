@@ -4,12 +4,13 @@
 //   - `basis` set      → a structural rule from the play's versioned rule profile (with that profile's own status);
 //   - `provisional`    → a coaching convention nobody qualified has reviewed yet (docs/smart-playbook/FOOTBALL_REVIEW.md).
 // Geometry facts (a path leaving the field) need neither. Anything the engine cannot decide is reported as such.
-import { ELIGIBILITY_RULE_TEXT, receiverEligibility } from './eligibility';
+import { ELIGIBILITY_RULE_TEXT, receiverEligibility, restrictedNumber } from './eligibility';
 import type { Finding, RuleBasis } from './findings';
 import { validateFormation } from './formations';
 import { FIELD_PROFILES, formationOf, resolveGeometry, type PlayDocV4, type PlayerId } from './playDocumentV4';
 import { minimumRouteDepth, ROUTES } from './routes';
 import { RULE_PROFILES } from './rules';
+import { jurisdictionFindings, jurisdictionForPlay } from './jurisdiction';
 import { evaluateQuarterback, selectedSteps } from './quarterback';
 import { zoneReview } from './zoneRehearsal';
 import { protectionReview } from './protection';
@@ -31,6 +32,24 @@ export function checkPlayV4(play: PlayDocV4): PlayFinding[] {
 
 export function inspectPlayV4(play: PlayDocV4) {
   const findings = drawingChecks(play);
+  // Reuse the install gate's deterministic policy. Keep the editor's specific
+  // geometry and receiver messages where they already identify this problem.
+  const profile = jurisdictionForPlay(play);
+  for (const issue of jurisdictionFindings(play, profile)) {
+    const rule = issue.ruleLocator ?? issue.gate;
+    if (rule === 'unknown-profile' && findings.some(f => f.code === 'rules.unknown-profile')) continue;
+    if (['player-count', 'on-line-count', 'max-backs'].includes(rule) &&
+        findings.some(f => f.code === 'formation.illegal')) continue;
+    if (['receiver-number', 'covered-receiver', 'eligibility-unknown'].includes(rule) &&
+        issue.playerIds.every(id => findings.some(f => f.code.startsWith('eligibility.') && f.playerIds.includes(id)))) continue;
+    if (rule === 'sideline-buffer' && findings.some(f => f.code.startsWith('field.'))) continue;
+    findings.push({
+      code: 'jurisdiction.' + rule, severity: 'error', message: issue.message,
+      options: [issue.question], playerIds: issue.playerIds,
+      ...(issue.defenderIds && { defenderIds: issue.defenderIds }),
+      basis: { profileId: profile.id, rule, authority: RULE_PROFILES[profile.id]?.verification.status ?? 'draft' },
+    });
+  }
   const protection = protectionReview(play);
   if (protection && !protection.valid) findings.push({
     code: 'assignment.protection', severity: 'error', message: protection.warnings[0],
@@ -109,16 +128,23 @@ function drawingChecks(play: PlayDocV4): PlayFinding[] {
         if (status !== 'ineligible') {
           findings.push({
             code: 'eligibility.undetermined', severity: 'error', playerIds: [r.playerId], subject: { role: r.role },
-            message: `Cannot confirm ${nameOf(r.playerId)} as an eligible receiver from this alignment.`,
-            options: ['Check who is on each end of the line and confirm eligibility before issuing the play.'],
+            message: profile.numbering?.numberingEnforced && play.players.find(p => p.id === r.playerId)?.jerseyNumber === undefined
+              ? 'Enter a jersey number for ' + nameOf(r.playerId) + ' to check receiver eligibility.'
+              : `Cannot confirm ${nameOf(r.playerId)} as an eligible receiver from this alignment.`,
+            basis: basis(ELIGIBILITY_RULE_TEXT),
+            options: ['Check the receiver’s number and alignment before issuing the play.'],
           });
           continue;
         }
+        const number = play.players.find(p => p.id === r.playerId)?.jerseyNumber;
+        const restricted = restrictedNumber(number, profile.numbering);
         findings.push({
           code: 'eligibility.ineligible-receiver', severity: 'error', basis: basis(ELIGIBILITY_RULE_TEXT), playerIds: [r.playerId],
           subject: { role: r.role },
-          message: `${nameOf(r.playerId)} is covered on the line and is not an eligible receiver for a forward pass.`,
-          options: ['Move him to the end of the line or off the line.', 'Give him a block instead.'],
+          message: restricted ? `${nameOf(r.playerId)} wears #${number}, an ineligible number in this profile.` :
+            `${nameOf(r.playerId)} is covered on the line and is not an eligible receiver for a forward pass.`,
+          options: restricted ? ['Confirm the jersey and assign an eligible receiver.'] :
+            ['Move him to the end of the line or off the line.', 'Give him a block instead.'],
         });
       }
     } else if (geometry.routes.length) {

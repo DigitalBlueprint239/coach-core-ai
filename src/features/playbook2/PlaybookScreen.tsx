@@ -6,7 +6,8 @@ import './theme.css';
 import { useAuth } from '../../components/AuthProvider';
 import { useTeam } from '../../contexts/TeamContext';
 import { applyConcept, publishedLibrary, validateFormation } from '../../football-core';
-import type { CoverageId, Formation, FormationPlayer, OffenseRole } from '../../football-core';
+import type { CoverageId, Formation } from '../../football-core';
+import { BLANK_SET, editorTemplates, isDraftTemplate } from './editorTemplates';
 import { AssistantCard } from './assistant/AssistantCard';
 import { editorReducer, initEditor } from './editor/editorReducer';
 import { useAutosave } from './editor/useAutosave';
@@ -26,23 +27,13 @@ const PHONE_MAX = 767;
 /** Marks the editor's play as a formation being built, so an autosaved draft comes back in the right mode. */
 const FORMATION_DRAFT_TAG = 'formation-draft';
 
-const LIBRARY = publishedLibrary();
+const TEMPLATES = editorTemplates();
 
-const p = (role: OffenseRole, x: number, y: number, onLine = false): FormationPlayer => ({ role, at: { x, y }, onLine });
-/** A blank legal set: five linemen, a QB and five eligible players, seven on the line. */
-const BLANK_SET: Formation = {
-  id: 'blank',
-  name: 'New formation',
-  personnel: '10',
-  strength: 'right',
-  levels: ['youth', 'jv', 'varsity'],
-  verification: { status: 'approved', reviewer: 'team', date: '2026-11-01', sources: [] },
-  players: [
-    p('LT', -4.6, -0.5, true), p('LG', -2.3, -0.5, true), p('C', 0, -0.5, true), p('RG', 2.3, -0.5, true),
-    p('RT', 4.6, -0.5, true), p('QB', 0, -5), p('RB', 0, -7), p('X', -19, -0.8, true), p('H', -10, -1.6),
-    p('Y', 10, -1.6), p('Z', 19, -0.8, true),
-  ],
-};
+function startingPlay(teamId: string) {
+  const concept = TEMPLATES.concepts.find(c => c.id === 'smash');
+  const formation = TEMPLATES.formations.find(f => f.id === 'doubles') ?? TEMPLATES.formations[0];
+  return concept && formation.id === 'doubles' ? playFromConcept(teamId, concept, formation) : newBlankPlay(teamId, formation);
+}
 
 function useViewportWidth(): number {
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
@@ -107,7 +98,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
   const [plays, setPlays] = useState<PlayV2[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editor, dispatch] = useReducer(editorReducer, undefined, () =>
-    initEditor(playFromConcept(teamId, LIBRARY.concepts[0], LIBRARY.formations[0])),
+    initEditor(startingPlay(teamId)),
   );
   const [mode, setMode] = useState<Mode>('play');
   const [view, setView] = useState<View>('sheet');
@@ -158,7 +149,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
     };
   }, [teamId, refreshPlays]);
 
-  const formations = useMemo(() => [...settings.formations, ...LIBRARY.formations], [settings.formations]);
+  const formations = useMemo(() => [...settings.formations, ...TEMPLATES.formations], [settings.formations]);
 
   const SETTINGS_BLOCKED =
     "Your playbook settings didn't load, so they can't be changed until they load. Reload the page to try again.";
@@ -254,10 +245,17 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
   };
 
   const addFromAssistant = (conceptId: string) => {
-    const concept = LIBRARY.concepts.find(c => c.id === conceptId);
-    if (!concept || !leaveCurrent()) return;
-    const runnable = [play.formation, ...formations].find(f => applyConcept(concept, f).ok) ?? LIBRARY.formations[0];
-    openPlay(playFromConcept(teamId, concept, runnable));
+    const reviewed = publishedLibrary();
+    const concept = reviewed.concepts.find(c => c.id === conceptId);
+    if (!concept) return;
+    const candidates = [...settings.formations, ...reviewed.formations];
+    if (candidates.some(f => f.id === play.formation.id)) candidates.unshift(play.formation);
+    const runnable = candidates.find(f => applyConcept(concept, f).ok);
+    if (!runnable) {
+      setNotice({ kind: 'error', text: 'This play needs a compatible team or reviewed formation.' });
+      return;
+    }
+    if (leaveCurrent()) openPlay(playFromConcept(teamId, concept, runnable));
   };
 
   const startFormation = (from: Formation, name: string) => {
@@ -271,7 +269,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
     const back = parked.current;
     parked.current = null;
     if (back) openPlay(back.play, 'play', back.dirty);
-    else openPlay(playFromConcept(teamId, LIBRARY.concepts[0], LIBRARY.formations[0]));
+    else openPlay(startingPlay(teamId));
   };
 
   const selected = play.formation.players.find(x => x.role === editor.selectedRole);
@@ -500,6 +498,9 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
       {view === 'sheet' && (
         <main className="pb2-main">
           <div className="pb2-desk">
+            {isDraftTemplate(TEMPLATES, play.formation.id, play.conceptId) && (
+              <span className="pb2-tag">Draft — Coach Verify</span>
+            )}
             {problems.length > 0 && (
               <div className="pb2-banner pb2-problems" role="status" aria-label="Formation problems">
                 <strong>Not legal yet:</strong>
@@ -551,7 +552,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
             )}
             {mode === 'formation' && (
               <p className="pb2-muted pb2-hint">
-                Drag players or select one and nudge it. {validateFormation(play.formation).length === 0 ? 'This set is legal.' : ''}
+                Drag players or select one and nudge it. {validateFormation(play.formation).length === 0 ? 'No alignment issues found. Check your league rules.' : ''}
               </p>
             )}
           </div>

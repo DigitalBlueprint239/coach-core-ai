@@ -1,6 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
+import { readInstall } from '../useInstall';
+import { plays } from '../../../coachDemo/catalog';
+import { demoRead, practicePlay } from '../../../coachDemo/rehearsal';
 import { clearPlayer, movePlayer, setRoutePoints, type PlayDocV4 } from '../../../../football-core';
 import { newZoneRehearsal, resolveRehearsal } from '../../../../football-core/zoneRehearsal';
 import { teachingMotion } from '../../../../football-core/teachingMotion';
@@ -22,7 +25,18 @@ vi.mock('../scene/FieldScene', () => ({
   ),
 }));
 
-const draft = () => newZoneRehearsal('team');
+// Run the existing transport and motion assertions against an actual staff install.
+afterEach(() => { sessionStorage.clear(); localStorage.clear(); });
+function draft() {
+  const play = newZoneRehearsal('team');
+  for (const id of ['center-to-mike', 'backside-tackle-to-will', 'unblocked-by-design']) {
+    const state = readInstall(play);
+    const gate = state.check.findings.find(f => f.optionIds?.includes(id));
+    expect(gate?.options).toBeDefined();
+    expect(state.answer(gate!,gate!.options![gate!.optionIds!.indexOf(id)])).toBe(true);
+  }
+  return readInstall(play).projected;
+}
 const id = (p: PlayDocV4, role: string) => p.players.find(player => player.role === role)!.id;
 const button = (name: string) => screen.getByRole('button', { name });
 const click = (name: string) => fireEvent.click(button(name));
@@ -43,7 +57,7 @@ describe('private rehearsal, selection and transport', () => {
     const { onClose, unmount } = open(play);
     expect(screen.getByRole('dialog', { name: 'Play rehearsal' })).toHaveAttribute('open');
     expect(document.body.style.overflow).toBe('hidden');
-    expect(screen.getByText(/Research draft.*Unreviewed/)).toBeVisible();
+    expect(screen.getByText('Draft — Coach Verify')).toBeVisible();
     expect(button('Focus RB')).toHaveAttribute('aria-pressed', 'true');
     click('Previous checkpoint');
     expect(cursor().valueAsNumber).toBe(-1);
@@ -57,7 +71,7 @@ describe('private rehearsal, selection and transport', () => {
     expect(screen.getByText('Ball · RB')).toBeVisible();
     fireEvent.keyDown(button('Focus RG'), { key: 'Enter' });
     expect(button('RG')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Work with C on DT-S/)).toBeVisible();
+    expect(screen.getByText(/RG stays on DT-S.*C climbs to MIKE/)).toBeVisible();
     scrub(0.817625);
     click('Presentation mode');
     expect(screen.queryByText('Position focus')).not.toBeInTheDocument();
@@ -146,12 +160,12 @@ describe('first-target check', () => {
     expect(button('3D')).toBeDisabled();
     expect(button('Show paths')).toBeDisabled();
     expect(button('Mesh')).toBeDisabled();
-    expect(screen.queryByText(/Work with RG on DT-S/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/RG stays on DT-S.*C climbs to MIKE/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Target DT-S → unresolved/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('other-alignment')).not.toBeInTheDocument();
     click('NT');
     expect(screen.getByText(/You picked NT.*draft calls for DT-S/)).toBeVisible();
-    expect(screen.getByText(/Work with RG on DT-S/)).toBeVisible();
+    expect(screen.getByText(/RG stays on DT-S.*C climbs to MIKE/)).toBeVisible();
     click('Next blocker');
     expect(screen.getByText('Pick the first target for RG')).toBeVisible();
     fireEvent.keyDown(within(field()).getByRole('button', { name: 'Defender DT-S' }), { key: ' ' });
@@ -162,22 +176,38 @@ describe('first-target check', () => {
     expect([pin, newer]).toEqual(before);
   });
 
-  it('excludes the unresolved weak-side tackle and cancels a question when switching versions', () => {
-    const pin = newZoneRehearsal('team', 'weak');
-    const newer = { ...pin, revision: 2, notes: 'Latest notes' };
+  it('blocks the entire check for an unresolved weak-side tackle and cancels an active question on revision change', () => {
+    const pin = draft();
+    const newer = { ...newZoneRehearsal('team', 'weak'), revision: 2, notes: 'Latest notes' };
     open(pin, { initialPlayer: id(pin, 'RG'), newer });
     click('Check a blocker');
     click('NT');
     click('Next blocker');
-    expect(screen.getByText('Pick the first target for LT')).toBeVisible();
+    expect(screen.getByText('Pick the first target for RT')).toBeVisible();
     click('Playbook · Rev 2');
     expect(screen.queryByText('Target check')).not.toBeInTheDocument();
     expect(screen.getByText('Latest notes')).toBeVisible();
+    expect(screen.queryByText('Check a blocker')).not.toBeInTheDocument();
+    expect(cursor()).toBeDisabled();
+    expect(button('3D')).toBeDisabled();
+    expect(field()).toBeVisible();
+    click('Practice · Rev 1');
     expect(cursor()).toBeEnabled();
   });
 });
 
 describe('read-only revision comparison', () => {
+  it('T-18 · keeps a paused alternative off the field in both directions', () => {
+    const pin = draft();
+    const newer = { ...newZoneRehearsal('team', 'weak'), revision: 2 };
+    open(pin, { initialPlayer: id(pin, 'RB'), newer });
+    scrub(.3);
+    expect(screen.queryByTestId('other-alignment')).not.toBeInTheDocument();
+    click('Playbook · Rev 2');
+    expect(button('3D')).toBeDisabled();
+    expect(screen.queryByTestId('other-alignment')).not.toBeInTheDocument();
+  });
+
   it('overlays the other revision at the exact sampled time in both directions', () => {
     const pin = draft();
     const rb = id(pin, 'RB');
@@ -287,5 +317,55 @@ describe('motion inspection', () => {
     click('Playbook · Rev 2');
     expect(button('Illustrative fit')).toHaveAttribute('aria-pressed','false');
     expect(cursor().valueAsNumber).toBe(.6);
+  });
+});
+
+describe('T-10 · installed checks', () => {
+  it('requires a typed decision before showing the actual answer and clears it on the next pause', () => {
+    const play = practicePlay(plays.find(c => c.id === 'slant-flat')!)!;
+    const read = demoRead(play)!;
+    open(play, { simple:true, read });
+    expect(screen.getByText('Draft — Coach Verify')).toBeVisible();
+    const input = () => screen.getByLabelText('Your answer');
+    expect(screen.queryByText(/Compare your answer/)).toBeNull();
+    expect(button('Check')).toBeDisabled();
+    fireEvent.change(input(), {target:{value:'   '}});
+    expect(button('Check')).toBeDisabled();
+    fireEvent.change(input(), {target:{value:'Check SAM'}});
+    click('Check');
+    expect(screen.getByText('Compare your answer').parentElement).toHaveTextContent(read.answer);
+    expect(screen.getByText('Compare your answer').parentElement).toHaveTextContent('Check SAM');
+    click('Pause for a read');
+    expect(screen.queryByText('Compare your answer')).toBeNull();
+    expect(input()).toHaveValue('');
+    expect(button('Check')).toBeDisabled();
+  });
+  it('withholds a missing or mismatched citation even when a live play has a read', () => {
+    const play = practicePlay(plays.find(c => c.id === 'slant-flat')!)!;
+    for (const nodeId of [undefined, 'inside-zone-give@1']) {
+      const {unmount}=open(play, { simple:true, read:{...demoRead(play)!,nodeId} });
+      expect(screen.queryByLabelText('Your answer')).toBeNull();
+      expect(screen.queryByText('Check')).toBeNull();
+      expect(screen.queryByText('Show answer')).toBeNull();
+      unmount();
+    }
+  });
+  it('withholds the scene, playback and answers until both combos and the edge are assigned', () => {
+    const play = practicePlay(plays.find(c => c.id === 'inside-zone@1')!)!;
+    open(play, { simple:true, cinema:true, read:demoRead(play) });
+    expect(screen.queryByTestId('scene')).toBeNull();
+    expect(button('3D')).toBeDisabled();
+    expect(button('Play rehearsal')).toBeDisabled();
+    expect(field()).toBeVisible();
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    click('C to MIKE');
+    click('LT to WILL');
+    expect(button('3D')).toBeDisabled();
+    click('Leave DE-W unblocked by design');
+    expect(button('3D')).toBeEnabled();
+    expect(button('Play rehearsal')).toBeEnabled();
+    click('Pause at handoff');
+    expect(screen.getByLabelText('Your answer')).toBeVisible();
+    expect(button('Check')).toBeDisabled();
   });
 });
