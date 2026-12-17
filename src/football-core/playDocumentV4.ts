@@ -15,6 +15,8 @@ import type { Evaluation, Finding } from './findings';
 import { INTERPRETATION_V1, knownRouteV1, resolveSlotsV1, routeOffsetsV1 } from './interpretations/v1';
 import { isLineSlot, type BlockRule, type ConceptFamily, type ProtectionRule, type RunTrack } from './model';
 import { validatePlayDocV3 } from './playDocument';
+import { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES } from './jurisdiction';
+export { DEFAULT_FIELD_PROFILE_ID, FIELD_PROFILES, type FieldProfile } from './jurisdiction';
 import { DEFAULT_RULE_PROFILE, RULE_PROFILES } from './rules';
 import { LEVEL_ORDER } from './types';
 import type { CoverageId, DefenderRole, Formation, Level, OffenseRole, ReadStep, RouteId, Yards } from './types';
@@ -22,14 +24,6 @@ import type { CoverageId, DefenderRole, Formation, Level, OffenseRole, ReadStep,
 export const PLAY_SCHEMA_VERSION_V4 = 4 as const;
 export const COORDINATE_PROFILE = 'cc-yards-v1' as const;
 export const MIGRATION_ID = 'v4-migrate@1' as const;
-
-/** Field dimensions a play was drawn against. Versioned like rule profiles: a change is a new id, never an edit. */
-export type FieldProfile = { id: string; name: string; widthYd: number; hashFromCenterYd: number };
-export const FIELD_PROFILES: Readonly<Record<string, FieldProfile>> = Object.freeze({
-  // 160 ft wide; high-school hash marks divide the field in thirds (53 ft 4 in apart).
-  'hs-11@1': { id: 'hs-11@1', name: 'High school 11-player', widthYd: 53.33, hashFromCenterYd: 8.89 },
-});
-export const DEFAULT_FIELD_PROFILE_ID = 'hs-11@1';
 
 // Storage limits. Generous for real football, small enough that a play, its revision copy and its published
 // snapshot each stay far below Firestore's 1 MiB document limit (see SCHEMA_V4.md, "Size and growth").
@@ -57,6 +51,8 @@ export type PlayPlayerV4 = {
   role: OffenseRole;
   at: Yards;
   onLine: boolean;
+  /** Explicit jersey. A display label is never interpreted as a roster number. */
+  jerseyNumber?: number;
   /** The coach's own label for this player in this play. Display only. */
   label?: string;
   /** Optional link to a roster entry. Reserved: nothing reads or writes roster data yet. */
@@ -189,7 +185,7 @@ export function validatePlayDocV4(raw: unknown): string[] {
   if (!isText(raw.name, LIMITS.nameChars)) p.push(`name must be text of at most ${LIMITS.nameChars} characters.`);
   if (!isText(raw.notes, LIMITS.notesChars)) p.push(`notes must be text of at most ${LIMITS.notesChars} characters.`);
   if (raw.coordinateProfile !== COORDINATE_PROFILE) p.push(`coordinateProfile must be ${COORDINATE_PROFILE}.`);
-  if (typeof raw.fieldProfileId !== 'string' || !FIELD_PROFILES[raw.fieldProfileId]) p.push(`Unknown field profile: ${String(raw.fieldProfileId)}`);
+  if (typeof raw.fieldProfileId !== 'string' || !Object.hasOwn(FIELD_PROFILES, raw.fieldProfileId)) p.push(`Unknown field profile: ${String(raw.fieldProfileId)}`);
   if (typeof raw.ruleProfileId !== 'string' || !RULE_PROFILES[raw.ruleProfileId]) p.push(`Unknown rule profile: ${String(raw.ruleProfileId)}`);
   if (!isObj(raw.ball) || !['left', 'middle', 'right'].includes(String(raw.ball.hash))) p.push('ball.hash must be left, middle or right.');
   const f = raw.formation;
@@ -209,6 +205,8 @@ export function validatePlayDocV4(raw: unknown): string[] {
       if (!OFFENSE_ROLES.has(String(pl.role))) p.push(`Player ${pl.id} has an unknown role.`);
       if (!isYards(pl.at)) p.push(`Player ${pl.id} has no valid position.`);
       if (typeof pl.onLine !== 'boolean') p.push(`Player ${pl.id} must say whether he is on the line.`);
+      if (pl.jerseyNumber !== undefined && (typeof pl.jerseyNumber !== 'number' || !Number.isInteger(pl.jerseyNumber) ||
+          pl.jerseyNumber < 0 || pl.jerseyNumber > 99)) p.push('Player ' + pl.id + ' needs a jersey number from 0 to 99.');
       if (pl.label !== undefined && !isText(pl.label, 12)) p.push(`Player ${pl.id} has a label longer than 12 characters.`);
       if (pl.rosterRef !== undefined && !isText(pl.rosterRef, 128)) p.push(`Player ${pl.id} has a malformed roster reference.`);
     }
@@ -312,7 +310,10 @@ export function playBytes(play: unknown): number {
 
 /** A new, empty v4 play on a formation. Player ids are issued in formation order: p1, p2, … */
 export function createPlayDocV4(teamId: string, formation: Formation, name = 'New play'): PlayDocV4 {
-  const players: PlayPlayerV4[] = formation.players.map((pl, i) => ({ id: `p${i + 1}`, role: pl.role, at: { x: pl.at.x, y: pl.at.y }, onLine: pl.onLine }));
+  const players: PlayPlayerV4[] = formation.players.map((pl, i) => ({
+    id: `p${i + 1}`, role: pl.role, at: { ...pl.at }, onLine: pl.onLine,
+    ...(pl.jerseyNumber !== undefined && { jerseyNumber: pl.jerseyNumber }),
+  }));
   return {
     schemaVersion: 4,
     teamId,
@@ -379,7 +380,10 @@ export function formationOf(play: PlayDocV4): Formation {
     name: play.formation.name,
     personnel: play.formation.personnel,
     strength: play.formation.strength,
-    players: play.players.map(pl => ({ role: pl.role, at: { ...pl.at }, onLine: pl.onLine })),
+    players: play.players.map(pl => ({
+      role: pl.role, at: { ...pl.at }, onLine: pl.onLine,
+      ...(pl.jerseyNumber !== undefined && { jerseyNumber: pl.jerseyNumber }),
+    })),
     levels: [play.level],
     verification: { status: 'draft', sources: [], note: 'Alignment taken from a saved play.' },
   };

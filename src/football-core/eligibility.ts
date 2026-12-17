@@ -1,39 +1,39 @@
-// Receiver eligibility under a rule profile (deterministic, no AI).
-// Model used by `ends-and-backs` profiles: the two players at the ends of the line and the players off the line
-// (backs) are eligible; interior players on the line are not. Jersey-number rules are not modelled (formations
-// carry no numbers), and the eligibility of a quarterback taking the snap differs between rule codes, so the QB is
-// reported as "unsupported" rather than guessed, as are players tied for an end spot and formations with nobody on
-// the line.
+// Determine structural eligibility by player before reducing to the legacy role map.
+import type { JurisdictionProfile } from './jurisdiction';
 import type { RuleProfile } from './rules';
-import type { Formation, OffenseRole } from './types';
+import type { Formation, FormationPlayer, OffenseRole } from './types';
 
 export type Eligibility = 'eligible' | 'ineligible' | 'unsupported';
-
 export const ELIGIBILITY_RULE_TEXT =
-  'Only the two players at the ends of the line and players off the line (backs) are eligible receivers; interior players on the line are not. Jersey-number rules are not modelled.';
+  'Ends and backs may receive a forward pass, subject to the installed jersey-number rules. Interior linemen may not.';
+
+type Numbering = JurisdictionProfile['eligibility'];
+export function restrictedNumber(number: number | undefined, policy?: Numbering) {
+  return !!policy?.numberingEnforced && number !== undefined &&
+    !!policy.ineligibleRanges?.some(([low, high]) => number >= low && number <= high);
+}
+
+export function playerEligibility(player: FormationPlayer, players: FormationPlayer[], policy: Numbering): Eligibility {
+  if (player.role === 'QB') return 'unsupported';
+  if (policy.model === 'ends-and-backs') {
+    const xs = players.filter(p => p.onLine).map(p => p.at.x);
+    if (!xs.length) return 'unsupported';
+    if (player.onLine) {
+      if (player.at.x !== Math.min(...xs) && player.at.x !== Math.max(...xs)) return 'ineligible';
+      if (xs.filter(x => x === player.at.x).length !== 1) return 'unsupported';
+    }
+  } else if (policy.model !== 'all-eligible') return 'unsupported';
+  const num = player.jerseyNumber;
+  if (policy.numberingEnforced && (num === undefined || !Number.isInteger(num) || num < 0 || num > 99 ||
+      !policy.ineligibleRanges?.length)) return 'unsupported';
+  return restrictedNumber(num, policy) ? 'ineligible' : 'eligible';
+}
 
 export function receiverEligibility(f: Formation, profile: RuleProfile): Map<OffenseRole, Eligibility> {
   const result = new Map<OffenseRole, Eligibility>();
-  if (profile.eligibility !== 'ends-and-backs') {
-    for (const p of f.players) result.set(p.role, 'unsupported');
-    return result;
-  }
-  const onLine = f.players.filter(p => p.onLine);
-  if (onLine.length === 0) {
-    // Nobody on the line: the formation is illegal and the ends cannot be identified.
-    for (const p of f.players) result.set(p.role, 'unsupported');
-    return result;
-  }
-  const xs = onLine.map(p => p.at.x);
-  const leftEnd = Math.min(...xs);
-  const rightEnd = Math.max(...xs);
-  // Two players sharing an end spot (stacked on the line) make the end ambiguous: report, don't guess.
-  const tiedAt = (x: number) => onLine.filter(p => p.at.x === x).length > 1;
+  const policy = { numberingEnforced: false, ...profile.numbering, model: profile.eligibility };
   for (const p of f.players) {
-    if (p.role === 'QB') result.set(p.role, 'unsupported');
-    else if (!p.onLine) result.set(p.role, 'eligible');
-    else if ((p.at.x === leftEnd && tiedAt(leftEnd)) || (p.at.x === rightEnd && tiedAt(rightEnd))) result.set(p.role, 'unsupported');
-    else result.set(p.role, p.at.x === leftEnd || p.at.x === rightEnd ? 'eligible' : 'ineligible');
+    result.set(p.role, result.has(p.role) ? 'unsupported' : playerEligibility(p, f.players, policy));
   }
   return result;
 }

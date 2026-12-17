@@ -1,7 +1,7 @@
 // Installing a reusable concept into a formation under a rule profile (T-106, SP-V10), deterministically.
 // Every assignment is kept: an assignment whose slot the formation lacks is returned with `player: null` and a
 // finding, never silently dropped. Conflicts come back as structured findings the coach resolves by hand.
-import { receiverEligibility, ELIGIBILITY_RULE_TEXT } from './eligibility';
+import { receiverEligibility, restrictedNumber, ELIGIBILITY_RULE_TEXT } from './eligibility';
 import type { Finding, Evaluation } from './findings';
 import { slotsFor, validateFormation } from './formations';
 import { fromV2Assignment, isLineSlot, type AssignmentV3 } from './model';
@@ -46,13 +46,15 @@ export function installConcept(
     if (assignment.kind === 'route') {
       const status = eligibility.get(player.role);
       if (status === 'ineligible') {
+        const restricted = restrictedNumber(player.jerseyNumber, profile.numbering);
         findings.push({
           code: 'eligibility.ineligible-receiver',
           severity: 'error',
-          message: `${player.role} is covered up on the line, so it is not an eligible receiver for the ${assignment.route} route.`,
+          message: restricted ? `${player.role} wears #${player.jerseyNumber}, an ineligible number in this profile.` :
+            `${player.role} is covered up on the line, so it is not an eligible receiver for the ${assignment.route} route.`,
           subject: { role: player.role, slot: assignment.slot },
           basis: basis(ELIGIBILITY_RULE_TEXT),
-          options: [
+          options: restricted ? ['Confirm the jersey and assign an eligible receiver.'] : [
             `Move ${player.role} off the line.`,
             `Move the end player off the line so ${player.role} becomes the end.`,
             'Give the route to an eligible player.',

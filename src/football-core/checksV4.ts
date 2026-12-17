@@ -4,7 +4,7 @@
 //   - `basis` set      → a structural rule from the play's versioned rule profile (with that profile's own status);
 //   - `provisional`    → a coaching convention nobody qualified has reviewed yet (docs/smart-playbook/FOOTBALL_REVIEW.md).
 // Geometry facts (a path leaving the field) need neither. Anything the engine cannot decide is reported as such.
-import { ELIGIBILITY_RULE_TEXT, receiverEligibility } from './eligibility';
+import { ELIGIBILITY_RULE_TEXT, receiverEligibility, restrictedNumber } from './eligibility';
 import type { Finding, RuleBasis } from './findings';
 import { validateFormation } from './formations';
 import { FIELD_PROFILES, formationOf, resolveGeometry, type PlayDocV4, type PlayerId } from './playDocumentV4';
@@ -114,11 +114,15 @@ function drawingChecks(play: PlayDocV4): PlayFinding[] {
           });
           continue;
         }
+        const number = play.players.find(p => p.id === r.playerId)?.jerseyNumber;
+        const restricted = restrictedNumber(number, profile.numbering);
         findings.push({
           code: 'eligibility.ineligible-receiver', severity: 'error', basis: basis(ELIGIBILITY_RULE_TEXT), playerIds: [r.playerId],
           subject: { role: r.role },
-          message: `${nameOf(r.playerId)} is covered on the line and is not an eligible receiver for a forward pass.`,
-          options: ['Move him to the end of the line or off the line.', 'Give him a block instead.'],
+          message: restricted ? `${nameOf(r.playerId)} wears #${number}, an ineligible number in this profile.` :
+            `${nameOf(r.playerId)} is covered on the line and is not an eligible receiver for a forward pass.`,
+          options: restricted ? ['Confirm the jersey and assign an eligible receiver.'] :
+            ['Move him to the end of the line or off the line.', 'Give him a block instead.'],
         });
       }
     } else if (geometry.routes.length) {
