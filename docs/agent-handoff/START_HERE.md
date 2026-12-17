@@ -1,5 +1,9 @@
 # Coach Core AI · Start here
 
+**Current integration** · Review [secure integration and validation](SECURE_INTEGRATION.md) on `integration/coach-core-tenant-recovery-v4`, application `16e30e9df9b5cee0be11fa2d8fe1d0ba383364bf`. The [policy review](firebase-policy-review.json) lists the release blockers. Use the local emulators with synthetic data only.
+
+## Earlier studio baseline
+
 **Review [draft #139](https://github.com/DigitalBlueprint239/coach-core-ai/pull/139) on `handoff/coach-core-v4-studio-20261216` in [DigitalBlueprint239/coach-core-ai](https://github.com/DigitalBlueprint239/coach-core-ai).** Pin the documentation using the PR head SHA. The [application commit](https://github.com/DigitalBlueprint239/coach-core-ai/tree/a7c1cf2787b271c62f6993ef017a7c0056c4d1ba) is `a7c1cf2787b271c62f6993ef017a7c0056c4d1ba`. The later documentation commit carries this guide. The default branch is `master`. It lacks this studio.
 
 1. Read [AGENTS.md](../../AGENTS.md), [shared context](../COACH_CORE_SHARED_CONTEXT.md) and the [sprint log](../MVP_7_DAY_SPRINT.md).

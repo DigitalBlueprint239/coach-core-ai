@@ -1,0 +1,36 @@
+{
+  "score": 3,
+  "summary": "Moderate residual risk on a five-point scale. Emulator review of the Firestore and Storage prototype at 16e30e9df9b5cee0be11fa2d8fe1d0ba383364bf. No hosted configuration, IAM, account, backup or production record was inspected. This is a release hold.",
+  "findings": [
+    {
+      "check": "Legacy identity and privileges",
+      "severity": "moderate",
+      "issue": "Approval and verified email are required for private teams. Existing owner status is unknown. A legacy verified-email allowlist still grants profile and waitlist access independently.",
+      "recommendation": "Have an authorized operator reconcile existing identities, approval, membership projections and recovery access. Replace legacy admin email checks with a reviewed server-issued privilege and test revocation."
+    },
+    {
+      "check": "Session lifetime and shared devices",
+      "severity": "moderate",
+      "issue": "Revocation was tested after a token refresh. A previously authorized offline editor can retain local drafts. Origin storage is scoped in the app but is not encrypted by it.",
+      "recommendation": "Set a revocation target and shared-device policy. Test stale tokens and offline transitions before accepting sensitive data. Never infer new access from cached state."
+    },
+    {
+      "check": "Legacy links and file ownership",
+      "severity": "moderate",
+      "issue": "A V4 deletion now retires its ID. Earlier deletions have no guaranteed marker, so dangling references could reconnect to unrelated content. Legacy file bindings and membership projections may be missing.",
+      "recommendation": "Inventory references and quarantine ambiguous IDs before writes. Confirm file provenance separately, review historical sharing links and stage a reversible backfill. Prove recovery with synthetic fixtures."
+    },
+    {
+      "check": "Nested types and legacy concurrency",
+      "severity": "minor",
+      "issue": "Top-level schema and collection bounds do not validate every element of a formation, plan or vocabulary. V2 individual plays lack a compare-and-swap revision field.",
+      "recommendation": "Validate nested entries at a trusted boundary before expanding access. Use revisioned saves or add an explicit concurrency check for legacy play edits."
+    },
+    {
+      "check": "Upload inspection",
+      "severity": "minor",
+      "issue": "Storage checks owner, parent, binding, size and declared file type on supported routes. Metadata alone cannot authenticate file contents.",
+      "recommendation": "Keep unsupported sharing paths closed. Require an upload validation and quarantine design before accepting untrusted media."
+    }
+  ]
+}
