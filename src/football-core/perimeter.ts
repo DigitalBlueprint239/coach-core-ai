@@ -1,6 +1,6 @@
 import { SPREAD_FORMATIONS } from './content/formations.spread';
 import { alignDefense } from './defense';
-import { formationOf, LIMITS, type PlayDocV4 } from './playDocumentV4';
+import { FIELD_PROFILES, formationOf, LIMITS, type PlayDocV4 } from './playDocumentV4';
 import { ZONE_CLOCK } from './runGame';
 import type { Yards } from './types';
 
@@ -39,7 +39,7 @@ function lineup(play: PlayDocV4) {
     if (!p || p.onLine !== stock.onLine || p.at.x !== dir * stock.at.x || p.at.y !== stock.at.y ||
         play.assignments.some(a => a.playerId === p.id)) return;
   }
-  for (const expected of alignDefense(d.coverageId, formationOf(play))) {
+  for (const expected of alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId])) {
     const p = defense.get(expected.role);
     if (!p || p.at.x !== expected.at.x || p.at.y !== expected.at.y || p.deep !== expected.deep) return;
   }

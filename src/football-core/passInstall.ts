@@ -30,7 +30,11 @@ export const PASS_INSTALLS = [
 type Package = (typeof PASS_INSTALLS)[number];
 type ReceiverSet = { formation: SetName; receivers: PlayPlayerV4[] };
 type Preview = { call: Package; routes: Route[]; receivers: PlayPlayerV4[] };
-type Options = { reason?: string; choices: Preview[] };
+export type GeometryFinding = {
+  gate: 'G-geometry'; landmark: 'sideline-buffer'; hash: PlayDocV4['ball']['hash'];
+  callId: string; message: string;
+};
+type Options = { reason?: string; choices: Preview[]; findings?: GeometryFinding[] };
 
 // Use actual spacing and eligibility, never the formation title. These examples
 // cover a spread 10 personnel set with two uncovered outside receivers.
@@ -77,9 +81,9 @@ function paths(call: Install, receivers: PlayPlayerV4[]): Route[] {
 
 function fits(play: PlayDocV4, {call, routes, receivers}: Preview) {
   const field = FIELD_PROFILES[play.fieldProfileId];
-  if (!field) return false;
+  if (!Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return false;
   const hash = field.hashFromCenterYd * (play.ball.hash === 'left' ? -1 : play.ball.hash === 'right' ? 1 : 0);
-  const outside = (x: number) => Math.abs(x + hash) > field.widthYd / 2;
+  const outside = (x: number) => Math.abs(x + hash) >= field.widthYd / 2;
   if (play.players.some(p => outside(p.at.x)) || routes.some((a,i) => a.points.some(pt => outside(receivers[i].at.x + pt.x)))) return false;
   if (call.id === 'mesh') {
     // Both drag stems must finish before the ball, both crossers must clear it,
@@ -110,10 +114,16 @@ export function passOptions(play: PlayDocV4): Options {
   if (!valid || new Set(play.assignments.map(a => a.playerId)).size !== play.assignments.length) {
     return closed('Check existing jobs. These calls replace receiver routes only. Leave the line and back free or in protection and remove any motion.');
   }
-  const choices = PASS_INSTALLS.filter(c => c.formation === formation)
-    .map(call => ({ call, receivers, routes: paths(call,receivers) }))
-    .filter(option => fits(play,option));
-  return choices.length ? { choices } : closed('Adjust receiver splits or the hash so the routes fit on the field.');
+  // Keep blocked calls visible to an installer even if a different concept fits.
+  const options = PASS_INSTALLS.filter(c => c.formation === formation)
+    .map(call => ({ call, receivers, routes: paths(call, receivers) }));
+  const choices = options.filter(option => fits(play, option));
+  const findings = options.filter(option => !choices.includes(option)).map(({ call }): GeometryFinding => ({
+    gate: 'G-geometry', landmark: 'sideline-buffer', hash: play.ball.hash, callId: call.id,
+    message: call.name + ' on the ' + play.ball.hash + ' hash. Check the sideline buffer and receiver splits' +
+      (call.id === 'mesh' ? ' and separate the crossing stems.' : '.'),
+  }));
+  return { choices, findings, ...(!choices.length && { reason: findings[0]?.message }) };
 }
 
 // Atomic, explicitly selected replacement. Never erase the line, the back,
@@ -142,6 +152,30 @@ function sameRoutes(play: PlayDocV4, expected: Route[]) {
   });
 }
 
+// Keys for this staff's spot-drop example only. Match the assignments in passPocket.
+// The inside check is a responsibility, not a prediction of the closest player at release.
+export function slantFlatKeys(shell: CoverageId) {
+  switch (shell) {
+    case 'cover-2': return { key: 'CB-S', help: 'SAM', flat: 'strong corner' };
+    case 'cover-3': return { key: 'SS', help: 'SAM', flat: 'rotating safety' };
+    case 'cover-4': return { key: 'SAM', help: 'MIKE', flat: 'outside linebacker' };
+    default: return { key: 'CB-S', help: undefined, flat: 'strong corner' };
+  }
+}
+
+function slantFlatCue(shell: CoverageId | undefined) {
+  if (!shell) return 'Confirm the coverage and inside help before selecting a window.';
+  const { key, help, flat } = slantFlatKeys(shell);
+  if (!help) return 'Read the strong corner (CB-S) for inside separation. Check the flat against its man if the slant closes.';
+  const first = 'Cover ' + shell.slice(-1) + ' example. Key the ' + flat + ' (' + key + '). ';
+  if (shell === 'cover-2') return first + 'If he sits on the flat, check ' + help +
+    ' inside before throwing the slant. If the corner squeezes the slant, look outside.';
+  if (shell === 'cover-3') return first + 'If he widens with the flat, check ' + help +
+    ' inside before throwing behind him. If he sits in the slant lane, check the flat.';
+  return first + 'If he expands, check ' + help +
+    ' inside and the safety over the slot. If the slant closes, check the flat.';
+}
+
 function keys({call, receivers}: Preview, coverage: CoverageId | undefined): string[] {
   const [one,two,third,last] = receivers.map(p => p.role);
   const strong = receivers[0].at.x > 0 ? 'right' : 'left';
@@ -166,9 +200,7 @@ function keys({call, receivers}: Preview, coverage: CoverageId | undefined): str
         'Check the flat for a clean release. Only come back to the curl if the receiver wins the stop.' :
         'If the flat defender widens, check the curl inside him. If he sits under the curl, check the flat.'];
     case 'slant-flat':
-      return [pair + ' · outside slant, inside flat.', cue, man ?
-        'Check for inside separation on the slant. If the lane closes, look for the flat winning outside.' :
-        'If the underneath defender widens, check the slant behind him. If he squeezes inside, check the flat.'];
+      return [pair + ' · outside slant, inside flat.', cue, slantFlatCue(coverage)];
     case 'mesh':
       return [strong + ' ' + two + ' crosses over ' + weak + ' ' + last + '. ' + one + ' runs the corner opposite ' + third + ' on the go.',
         cue, man ? 'Track the first crosser to separate. Check for a switch or a defender cutting the route.' :
@@ -201,7 +233,7 @@ export function installedRead(play: PlayDocV4): { title:string; reason:string; l
     if (!d.coverageId || !/^cover-[0-4]$/.test(d.coverageId) || d.frontId !== '43-over' ||
         !coverage || !/^cover-[0-4]$/.test(coverage) || d.defenders.length !== 11 ||
         new Set(d.defenders.map(p => p.id)).size !== 11 || new Set(d.defenders.map(p => p.role)).size !== 11) return;
-    if (!alignDefense(d.coverageId, formationOf(play)).every(expected => d.defenders.some(p =>
+    if (!alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId]).every(expected => d.defenders.some(p =>
       p.role === expected.role && p.at.x === expected.at.x && p.at.y === expected.at.y && p.deep === expected.deep))) return;
     for (const id of d.pressureIds ?? []) {
       const defender = d.defenders.find(p => p.id === id);
@@ -212,5 +244,7 @@ export function installedRead(play: PlayDocV4): { title:string; reason:string; l
   const look = coverage ? 'Cover ' + coverage.slice(-1) : 'No look set';
   const warning = rushers.length ? 'Check ' + rushers.join(' + ') + ' pressure and confirm the hot answer.' : 'Verify after the snap.';
   const extra = play.assignments.filter(a => a.kind === 'route').length > 4 ? ' Review the RB route separately.' : '';
-  return { title:option.call.name, reason:'Staff example · ' + look + ' · ' + warning + extra, lines:keys(option,coverage) };
+  const lines=keys(option,coverage);
+  if (rushers.length && option.call.id==='slant-flat') lines[2] = warning;
+  return { title:option.call.name, reason:'Staff example · ' + look + ' · ' + warning + extra, lines };
 }

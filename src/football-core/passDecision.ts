@@ -1,7 +1,7 @@
 // Teaching decisions for a live rehearsal. Read the actual defensive movement up to
 // the release decision. Only offensive route geometry may be sampled beyond it.
 import { inspectPlayV4 } from './checksV4';
-import { passOptions } from './passInstall';
+import { passOptions, slantFlatKeys } from './passInstall';
 import type { PlayDocV4 } from './playDocumentV4';
 import { hotAnswer } from './pressure';
 import { teachingMotion } from './teachingMotion';
@@ -125,14 +125,20 @@ export function passDecision(play: PlayDocV4, model: Rehearsal): PassDecision | 
 
   switch (install.call.id) {
     case 'slant-flat': {
-      const key = man ? corner : flat;
+      const keys = slantFlatKeys(shell);
+      const key = byRole(keys.key);
+      const help = keys.help && byRole(keys.help);
+      // Picking up the blitz does not replace a vacated coverage assignment.
+      // A current hot answer or coach progression has already been handled above.
+      if (!key || (keys.help && !help)) return;
       const inside = man
-        ? !!key && outside(key.at) > outside(one.aim)
-        : !!key && widening && outside(key.at) >= outside(one.aim) - 1;
+        ? outside(key.at) > outside(one.aim)
+        : widening && outside(key.at) >= outside(one.aim) - 1;
       const pick = progression(inside ? [one, two] : [two, one]);
-      return finish(one, pick, key, pick === one ?
-        (man ? 'The corner trails outside. Lead the slant inside.' : 'The flat defender widens. Check inside help on the slant.') :
-        'The inside window is squeezed. Look outside.');
+      const cue = help ? 'Key ' + key.role + '. Check ' + help.role + ' inside. ' : '';
+      return finish(one, pick, key, cue + (pick === one ?
+        (man ? 'Check inside separation on the slant.' : 'Check the slant window.') :
+        'Check the flat outside.'));
     }
     case 'smash': {
       const squat = !!corner && corner.at.y < one.aim.y + 3 && !man;

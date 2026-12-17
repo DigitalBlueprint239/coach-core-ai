@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { COVERAGES } from '../content/defense.43';
 import { SPREAD_FORMATIONS } from '../content/formations.spread';
-import { confirmProgression } from '../checksV4';
+import { confirmProgression, inspectPlayV4 } from '../checksV4';
 import { passDecision } from '../passDecision';
 import { PASS_INSTALLS, installPass } from '../passInstall';
 import { createPlayDocV4, type PlayDocV4 } from '../playDocumentV4';
@@ -83,6 +83,15 @@ describe('quarterback read before the throw', () => {
     expect(decide(setHot(more, 'd7', 'p10'))).toBeUndefined();
     // WILL has a blocker. His pressure alone cannot trigger a hot throw.
     expect(decide(setHot(togglePressure(p, 'd7'), 'd7', 'p10'))!.hot).toBe(false);
+  });
+
+  it.each(['cover-2','cover-3','cover-4'] as const)('holds a %s read when a blocked SAM blitz removes a key or help', shell => {
+    const base = applyProtection(example('slant-flat',shell), {kind:'half-slide',side:'left'});
+    const rush = togglePressure(base, 'd5');
+    expect(inspectPlayV4(rush).protection).toMatchObject({ valid:true, freeIds:[] });
+    expect(decide(base)).toBeDefined();
+    expect(decide(rush)).toBeUndefined();
+    expect(decide(flipPlay(rush))).toBeUndefined();
   });
 
   it('invalidates the old read after an edit and uses only a confirmed progression', () => {

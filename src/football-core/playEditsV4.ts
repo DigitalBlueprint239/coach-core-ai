@@ -5,14 +5,14 @@
 import { alignDefense } from './defense';
 import { slotsFor, strengthOf } from './formations';
 import type { BlockRule, ProtectionRule } from './model';
-import { LIMITS, createPlayDocV4, formationOf, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
+import { LIMITS, createPlayDocV4, FIELD_PROFILES, formationOf, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
 import { ROUTES, minimumRouteDepth } from './routes';
 import type { Concept, CoverageId, Formation, OffenseRole, RouteId, Yards } from './types';
 
 /** Version of the live route library a template was applied from. Bump when a route's shape changes. */
 export const ROUTE_LIBRARY_VERSION = 'cc-routes@2';
 /** Version of the defensive alignment logic a stored look was resolved by. */
-export const DEFENSE_ALIGNMENT_VERSION = 'cc-align@1';
+export const DEFENSE_ALIGNMENT_VERSION = 'cc-align@2';
 
 /** Half-yard grid for players and route points. */
 export const snapYd = (v: number): number => Math.round(v * 2) / 2 || 0;
@@ -225,7 +225,8 @@ export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): Play
     void _defense;
     return { ...resetChecks(rest, false, true), read: afterLookChange(play) };
   }
-  const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play)).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
+  if (!Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return play;
+  const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId]).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
   const defense = { coverageId, frontId: '43-over', alignedBy: DEFENSE_ALIGNMENT_VERSION, defenders };
   if (JSON.stringify(play.defense) === JSON.stringify(defense)) return play;
   return { ...resetChecks(play, false, true), defense, read: afterLookChange(play) };

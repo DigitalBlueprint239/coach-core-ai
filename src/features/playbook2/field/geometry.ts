@@ -1,5 +1,6 @@
 // Field geometry shared by the sheet and the thumbnails. 1 yd = 10 SVG units (the phase-1 mockup geometry):
 // svgX = 300 + 10·x, svgY = 320 − 10·y on a 600×480 sheet. x is lateral from the ball, y is depth from the LOS.
+import { FIELD_PROFILES, DEFAULT_FIELD_PROFILE_ID } from '../../../football-core/playDocumentV4';
 import { ROUTES, routePath, slotsFor, strengthOf } from '../../../football-core';
 import type { Defender, DefenderRole, OffenseRole, ReadStep, RouteId, Slot, Yards } from '../../../football-core';
 import type { PlayV2 } from '../playModel';
@@ -7,7 +8,7 @@ import type { PlayV2 } from '../playModel';
 export const SHEET_W = 600;
 export const SHEET_H = 480;
 export const SIDELINE_YD = 26.67;
-export const HASH_YD = 8.9;
+export const HASH_YD = FIELD_PROFILES[DEFAULT_FIELD_PROFILE_ID].hashFromCenterYd;
 
 export const sx = (x: number) => 300 + 10 * x;
 export const sy = (y: number) => 320 - 10 * y;
