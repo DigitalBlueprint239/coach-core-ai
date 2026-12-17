@@ -7,8 +7,12 @@ import { inspectPlayV4 } from '../../../football-core/checksV4';
 import { coachingRows, protectionGaps } from './coachingSheet';
 import { hotAnswer, pressureLook } from '../../../football-core/pressure';
 import './offense.css';
+import { useInstall } from './useInstall';
+import { PlayStamp } from './PlayStamp';
 
-export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string; draft?: boolean }> = ({ play, teamName, draft }) => {
+export type CardProps = { play: PlayDocV4; teamName: string; draft?: boolean; latestRevision?: number };
+export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, latestRevision }) => {
+  const { projected: play, badge } = useInstall(source);
   const { qb, zone, findings, protection } = inspectPlayV4(play);
   const answer = hotAnswer(play,qb);
   const adjusted = play.defense?.rotation || play.defense?.pressureIds?.length;
@@ -29,7 +33,7 @@ export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string; draft?: boo
         </p>
       </header>
       <div className="pb4-card-status">
-        <strong>{zone ? 'Inside Zone · Unreviewed research draft' : 'Staff draft'}</strong>
+        <strong>{zone ? 'Inside Zone' : 'Staff notes'}</strong>
         {qb.kind === 'review' && <> · <strong>QB review required</strong> · {qb.reason}</>}
         {zone && !zone.paused && (play.releases?.length ? ' · Secure the down defender before releasing. Check the backside and perimeter.' : ' · Confirm combo releases, backside and perimeter jobs.')}
         {protection && <strong> · {protection.title}</strong>}
@@ -83,6 +87,7 @@ export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string; draft?: boo
         </section>
       )}
       {play.tags.length > 0 && <p className="pb4-card-meta">Tags: {play.tags.join(', ')}</p>}
+      <PlayStamp play={play} badge={badge} latestRevision={latestRevision} />
     </article>
   );
 };

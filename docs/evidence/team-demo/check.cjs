@@ -71,7 +71,7 @@ async function show(browser) {
   assert.equal(await page.getByLabel('Camera angle').inputValue(),'qb');
   await click('Pause for a read');await page.waitForTimeout(700);await shot('qb');
   const at=await stage.getAttribute('data-time');assert.ok(Number(at)>0);
-  await click('Show answer');await has(/cross/);
+  await page.getByLabel('Your answer',{exact:true}).fill('Check crossing routes.');await click('Check');await has(/cross/);
   await click('2D');assert.equal(await stage.getAttribute('data-view'),'2d');
   await click('3D');assert.equal(await stage.getAttribute('data-time'),at);
   await click('More tools');await click('Fewer tools');
@@ -159,7 +159,7 @@ async function show(browser) {
     await click('Playbook');await shot('library-'+width);
     if(width===320){
       await click('Run in 3D');await stage.locator('canvas[data-figures="blender"]').waitFor({timeout:45000});
-      await click('Pause for a read');await click('Show answer');await shot('qb-phone');
+      await click('Pause for a read');await page.getByLabel('Your answer',{exact:true}).fill('Check crossing routes.');await click('Check');await shot('qb-phone');
       assert.ok(await page.locator('.ccr').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await click('Back to play');
     }

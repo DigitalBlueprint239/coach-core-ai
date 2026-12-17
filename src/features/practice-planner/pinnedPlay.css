@@ -61,3 +61,5 @@
     box-shadow: none;
   }
 }
+
+@media print { .practice-print-paused .pb4-card { display:none !important; } }

@@ -25,6 +25,10 @@ import {StudyPanel} from './StudyPanel';
 import {coverName,scenarios,type Pause as TeachingPause} from './executionStudy';
 import './rehearsal.css';
 import './studyPanel.css';
+import { installedBlockingNodeId, installedQuestionNodeId } from '../../../football-core/installCheck';
+import { AnswerCheck } from './AnswerCheck';
+import { useInstall } from './useInstall';
+import { InstallNotice } from './InstallNotice';
 
 const PairStudio = lazy(() => import('./PairStudio'));
 const FieldScene = lazy(() => import('./scene/FieldScene'));
@@ -37,7 +41,8 @@ type Props = {
   menuLabel?: string;
   cinema?: boolean;
   simple?: boolean;
-  read?: { question: string; answer: string };
+  read?: { nodeId?: string; question: string; answer: string };
+  staffControls?: boolean;
   initialCamera?: Camera;
   initialFit?: boolean;
   resume?: TeachingPause;
@@ -56,11 +61,21 @@ const beforeSnap = { t: -1, label: 'Pre-snap', detail: 'Check the alignment and 
 const findFocus = (play: PlayDocV4) => play.players.find(p => p.role === 'RB' && play.concept?.family === 'run')?.id ??
   play.assignments[0]?.playerId ?? play.players[0]?.id ?? '';
 
-export function RehearsalDialog({ play: pin, newer, context, initialPlayer, initialTime, menuLabel, cinema = false, initialCamera, initialFit = false, simple = false, resume, pinError, onPin, read, onClose }: Props) {
+export function RehearsalDialog({ play: original, newer: revision, staffControls = true, context, initialPlayer, initialTime, menuLabel, cinema = false, initialCamera, initialFit = false, simple = false, resume, pinError, onPin, read, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [pairs,setPairs]=useState(false);
   const [later, setLater] = useState(false);
-  const play = later && newer ? newer : pin;
+  const pinned = useInstall(original);
+  const latest = useInstall(revision ?? original);
+  const pin = pinned.projected;
+  const newer = revision && latest.projected;
+  const source = later && revision ? revision : original;
+  const install = later && revision ? latest : pinned;
+  const play = install.projected;
+  const paused = install.paused('3d');
+  const readId = useMemo(() => installedQuestionNodeId(source, install.staff), [source, install.staff]);
+  const blockId = useMemo(() => installedBlockingNodeId(source, install.staff), [source, install.staff]);
+  const canCheck = !!readId && read?.nodeId === readId && !later && !install.paused('player-check');
   const { qb, zone, protection } = useMemo(() => inspectPlayV4(play), [play]);
   const answer = hotAnswer(play,qb);
   const [teaching,teach]=useState(!!resume?.teaching);
@@ -80,7 +95,8 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
   const outcome=model.finish;
   const diff = useMemo(() => newer ? compareRevisions(pin, newer) : null, [pin, newer]);
   const [selected, setSelected] = useState(resume?.selected || initialPlayer || diff?.roles[0]?.id || findFocus(play));
-  const [three, setThree] = useState(resume?.three??cinema);
+  const [requested3D, setThree] = useState(resume?.three??cinema);
+  const three = requested3D && !paused;
   const [camera, setCamera] = useState<Camera>(resume?.camera??(initialCamera==='broadcast'&&!outcome ? 'qb' : initialCamera ?? (outcome ? 'broadcast' : cinema ? 'exchange' : 'coach')));
   const [cut, setCut] = useState(cinema ? 1 : 0);
   const [isolation,setIsolation] = useState<Isolation>('team');
@@ -106,7 +122,8 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
   const [hidden, setHidden] = useState(resume?.hidden??false);
   const [present, setPresent] = useState(simple);
   const minimal = simple && present;
-  const [reveal, setReveal] = useState(false);
+  // Rotate the component key on each reset, including a second pause at the same time.
+  const [attempt, setReveal] = React.useReducer((n: number, _reset: false) => n + 1, 0);
   const [speed, setSpeed] = useState(simple ? .5 : cinema ? .25 : model.zone ? .5 : 1);
   const {signal,enabled:sound,toggle:toggleSound,unavailable:noAudio}=useWhistle();
   const [loop, setLoop] = useState(false);
@@ -131,7 +148,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
     }
     return checkpoints;
   }, [model,play,selected]);
-  const duration = outcome ? Math.max(outcome.whistle,variant?.model.duration??0) : Math.max(versions[0].duration, versions[1]?.duration ?? 0);
+  const duration = paused ? 0 : outcome ? Math.max(outcome.whistle,variant?.model.duration??0) : Math.max(versions[0].duration, versions[1]?.duration ?? 0);
   const currentIndex = events.reduce((n, event, i) => time >= event.t ? i : n, 0);
   const event = events[currentIndex];
   const frame = useMemo(() => model.sample(time), [time, model]);
@@ -148,7 +165,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
   const carrier = play.players.find(p => p.id === frame.carrier);
   const job = zone?.openJobs[selected] ?? model.jobs[selected];
   const blockers = play.players.filter(p => model.jobs[p.id]?.target);
-  const shots = useMemo(() => breakdown(play,model,selected),[play,model,selected]);
+  const shots = useMemo(() => paused ? [] : breakdown(play,model,selected),[paused,play,model,selected]);
   const subset = useMemo(() => isolate(play,model,selected,isolation),[play,model,selected,isolation]);
   const activeShot = reel?.shots[reel.index];
   const stopVideo = useCallback(() => { setReel(undefined); setPlaying(false); },[]);
@@ -187,6 +204,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
   const setCursor = (cursor: number) => { progress.current = cursor; setTime(cursor); };
   const seek = (cursor: number) => {
     setReel(undefined); setPlaying(false);
+    if (paused) return;
     const mark=events.find(event=>Math.abs(cursor-event.t)<1e-6);
     setCursor(mark?.t??(Math.abs(cursor-duration)<1e-6?duration:cursor));
   };
@@ -200,7 +218,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
     return () => { document.body.style.overflow = initial; el.close?.(); };
   }, []);
   useEffect(() => {
-    if (!playing || (reel && !ready)) return;
+    if (paused || !playing || (reel && !ready)) return;
     let raf = 0;
     let start: number | undefined;
     const from = progress.current;
@@ -235,7 +253,14 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
     document.addEventListener('visibilitychange', pause);
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', pause); };
-  }, [playing, speed, loop, duration, reel, ready, finish, outcome, signal]);
+  }, [paused, playing, speed, loop, duration, reel, ready, finish, outcome, signal]);
+  useEffect(() => {
+    if (paused) {
+      setPlaying(false); setReel(undefined); setThree(false); setReady(false);
+      progress.current = 0; setTime(0);
+    }
+    if (!blockId) setQuiz({ active:false });
+  }, [paused, blockId]);
   const togglePlay = () => {
     if (!duration || ask || (three && !ready)) return;
     if (reel) { setPlaying(false); setReel(undefined); return; }
@@ -280,6 +305,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
   const choose = (role: string) => setQuiz({ active: true, answer: role });
   const changeVersion = (next: boolean) => {
     if (later === next) return;
+    setReveal(false);
     if(alternate?.finish && time>alternate.duration)setCursor(alternate.duration);
     setReel(undefined); setIsolation('team'); setPlaying(false); setFit(false); setClean(false); setCamera('coach'); setQuiz({ active: false }); setLater(next);
   };
@@ -381,7 +407,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
             <p>{label} · {simple?coverName(play):play.formation.name+(play.defense?.coverageId?' · '+play.defense.coverageId.replace('-', ' '):'')}</p>
           </div>
           {!simple && three && !quiz.active && <button type="button" onClick={()=>{stopTour();setPlaying(false);setPairs(true);}}>Paired motion</button>}
-          {model.zone && !simple && <span className="ccr-flag">Research draft · Unreviewed</span>}
+          <span className="ccr-flag">{install.badge}</span>
           {simple ? <button type="button" disabled={quiz.active} onClick={()=>{
             changePanel(); setPresent(v=>!v); setReveal(false);
             if(!present){setIsolation('team');remember(undefined);}
@@ -391,6 +417,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
           {menuLabel ? <button type="button" onClick={close}>{menuLabel}</button>
             : <button type="button" className="ccr-icon" aria-label="Close rehearsal" onClick={close}><X /></button>}
         </header>
+        <InstallNotice play={source} readOnly={!staffControls}/>
         {newer && <div className="ccr-compare">
           <ArrowLeftRight size={18} />
           <button type="button" aria-pressed={!later} onClick={() => changeVersion(false)}>Practice · Rev {pin.revision}</button>
@@ -402,9 +429,9 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
             <div className="ccr-top">
               <div className="ccr-toggle ccr-mode">
                 <button type="button" aria-pressed={!three} onClick={() => setView(false)}><Map size={16}/>2D</button>
-                <button type="button" aria-pressed={three} onClick={() => setView(true)} disabled={ask}><Box size={16} />3D</button>
+                <button type="button" aria-pressed={three} onClick={() => setView(true)} disabled={paused || ask}><Box size={16} />3D</button>
               </div>
-              {minimal&&<>
+              {minimal&&!paused&&<>
                 <div className="ccr-toggle study-modes" role="group" aria-label="Playback behavior">
                   <button type="button" aria-pressed={!outcome} onClick={()=>changeIntent(true)}>Teach</button>
                   <button type="button" aria-pressed={!!outcome} disabled={!live.finish} onClick={()=>changeIntent(false)}>Explore</button>
@@ -497,7 +524,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
             <div className="ccr-transport">
               <button type="button" className="ccr-play" aria-label={playing ? 'Pause rehearsal' : 'Play rehearsal'}
                 disabled={!duration || ask || (three && !ready)} onClick={togglePlay}>{playing ? <Pause /> : <Play />}</button>
-              <button type="button" className="ccr-icon" aria-label="Restart at snap" disabled={ask} onClick={() => seek(0)}><RotateCcw /></button>
+              <button type="button" className="ccr-icon" aria-label="Restart at snap" disabled={paused || ask} onClick={() => seek(0)}><RotateCcw /></button>
               <div className="ccr-toggle ccr-frames">
                 <button type="button" className="ccr-icon" aria-label="Step back one frame" title="Back 1/30 s"
                   disabled={ask || !duration || time <= -1} onClick={() => step(-1)}><StepBack size={17} /></button>
@@ -514,32 +541,33 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
               <button type="button" aria-label="Loop rehearsal" disabled={!!reel} className="ccr-icon" aria-pressed={loop} onClick={() => setLoop(v => !v)}><Repeat2 /></button>
             </div>
             {minimal && !outcome && <div className="ccr-decision"><div><strong>{event.label} · Authored example</strong><p>{event.detail}</p></div></div>}
-            {minimal && outcome && read && !panel && <div className="ccr-decision">
+            {minimal && !paused && outcome && read && !panel && <div className="ccr-decision">
               <button type="button" disabled={three&&!ready} onClick={()=>{
                 seek(Math.min(duration,outcome?.readAt ?? (model.zone ? .8 : model.pass?.decision ?? (play.install?.id==='mesh' ? 2.5 : 1.5))));
                 setReveal(false);
-              }}>Pause for a read</button>
-              {atWhistle&&outcome?.ground&&three&&!reveal?<div className="ccr-replay">
+              }}>{model.zone?'Pause at handoff':'Pause for a read'}</button>
+              {atWhistle&&outcome?.ground&&three?<div className="ccr-replay">
                 <button type="button" disabled={!ready} onClick={()=>{
                   setCamera('contact');setIsolation('team');setCut(c=>c+1);
                   setCursor(Math.max(0,outcome.contact-.42));setLoop(false);setPlaying(true);
                 }}><RotateCcw size={16}/>Replay tackle</button>
                 <span role="status">See the wrap and landing up close.</span>
-              </div>:<div><strong>{read.question}</strong><p role="status">{reveal ? read.answer+(outcome?.kind==='pass'?' This rep goes to '+(outcome.reason.split(' · ')[1] || receiver)+'.':'') : atWhistle?'Replay the snap or pause at the read to compare your decision.' : model.zone ? 'Call the exchange before you check.' : model.pass ? 'Read the coverage and the protection. Where is your window?' : 'The defense holds its alignment. Make your read, then check.'}</p></div>}
-              <button type="button" aria-expanded={reveal} onClick={()=>{setPlaying(false);setReveal(v=>!v);}}>
-                {reveal?'Hide answer':'Show answer'}</button>
+              </div>:canCheck && <AnswerCheck
+                key={JSON.stringify([attempt,play.revision,readId,read.question,read.answer])}
+                nodeId={readId} question={read.question} onFocus={()=>setPlaying(false)}
+                answer={read.answer+(outcome.kind==='pass'?' This rep goes to '+(outcome.reason.split(' · ')[1] || receiver)+'.':'')}/>}
             </div>}
             <div ref={markers} className="ccr-steps" role="group" aria-label="Teaching checkpoints">
-              {events.map((e, i) => <button type="button" key={e.t} aria-pressed={i === currentIndex} disabled={ask}
+              {events.map((e, i) => <button type="button" key={e.t} aria-pressed={i === currentIndex} disabled={paused || ask}
                 onClick={() => seek(e.t)}><span>{e.label}</span><small aria-hidden="true">{e.t.toFixed(2)}</small></button>)}
             </div>
             <div className="ccr-caption">
-              <button type="button" className="ccr-icon" aria-label="Previous checkpoint" disabled={ask || !prev} onClick={() => prev && seek(prev.t)}><ChevronLeft /></button>
+              <button type="button" className="ccr-icon" aria-label="Previous checkpoint" disabled={paused || ask || !prev} onClick={() => prev && seek(prev.t)}><ChevronLeft /></button>
               <div><strong>{event.label}</strong><p>{event.detail}</p></div>
-              <button type="button" className="ccr-icon" aria-label="Next checkpoint" disabled={ask || !next} onClick={() => next && seek(next.t)}><ChevronRight /></button>
+              <button type="button" className="ccr-icon" aria-label="Next checkpoint" disabled={paused || ask || !next} onClick={() => next && seek(next.t)}><ChevronRight /></button>
             </div>
           </main>
-          {minimal&&panel&&<StudyPanel play={play} model={model} motion={motion} time={time}
+          {minimal&&!paused&&panel&&<StudyPanel play={play} model={model} motion={motion} time={time}
             selected={selected} focus={focus} defense={defense} pickDefense={pickDefense} comparing={comparing}
             variants={variants} variant={variant} choose={id=>{
               seek(Math.min(time,Math.max(model.duration,variants.find(v=>v.id===id)?.model.duration??0)));
@@ -622,7 +650,7 @@ export function RehearsalDialog({ play: pin, newer, context, initialPlayer, init
               {ask ? <div className="ccr-choices">{play.defense?.defenders.filter(d => Math.abs(d.at.x) < 7 && d.at.y <= 7)
                 .map(d => <button type="button" key={d.id} onClick={() => choose(d.role)}>{d.role}</button>)}</div>
                 : <p>{job?.detail === job?.title ? 'From the assignment on this play.' : job?.detail ?? 'Check with the coach before teaching this position.'}</p>}
-              {blockers.length > 0 && <div className="ccr-actions">
+              {blockId && blockers.length > 0 && <div className="ccr-actions" data-node-id={blockId}>
                 {!ask && <button type="button" className="ccr-check"
                   onClick={() => startCheck(quiz.answer ? blockers[(blockers.findIndex(p => p.id === selected) + 1) % blockers.length].id
                     : job?.target ? selected : blockers[0].id)}><Target size={16} />{quiz.answer ? 'Next blocker' : 'Check a blocker'}</button>}

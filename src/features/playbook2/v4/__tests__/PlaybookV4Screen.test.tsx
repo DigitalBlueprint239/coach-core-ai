@@ -5,7 +5,9 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPlayDocV4, migratePlayToV4, publishedLibrary, assignRoute, setTags, type PlayDocV4 } from '../../../../football-core';
+import { createPlayDocV4, migratePlayToV4, assignRoute, setTags, type PlayDocV4 } from '../../../../football-core';
+import { editorTemplates } from '../../editorTemplates';
+import { COVERAGES } from '../../../../football-core/content/defense.43';
 import { PASS_CONCEPTS } from '../../../../football-core/content/concepts.pass';
 import PlaybookV4Screen from '../PlaybookV4Screen';
 import { flipPlay } from '../../../../football-core/playEditsV4';
@@ -66,7 +68,7 @@ vi.mock('../../playStoreV4', () => {
   };
 });
 
-const FORMATION = publishedLibrary().formations[0];
+const FORMATION = editorTemplates().formations[0];
 const LINE = ['LT', 'LG', 'C', 'RG', 'RT'];
 const skill = FORMATION.players.map((p, i) => ({ role: p.role, id: `p${i + 1}` })).filter(p => !LINE.includes(p.role) && p.role !== 'QB');
 const A = skill[0].id;
@@ -496,11 +498,14 @@ describe('building a play', () => {
 
   it('starts from a library concept with every route attached to a player', async () => {
     await openLibrary();
-    const concept = publishedLibrary().concepts[0];
+    expect(screen.getByText('Draft — Coach Verify')).toBeInTheDocument();
+    const concept = editorTemplates().concepts[0];
+    expect(concept.id).toBe('smash');
     await select('Start from', concept.id);
     await userEvent.click(button('New play'));
     await screen.findByRole('button', { name: 'Save play' });
     expect(screen.getByLabelText('Play name')).toHaveValue(concept.name);
+    expect(screen.getByText('Draft — Coach Verify')).toBeInTheDocument();
     expect(routes().length).toBeGreaterThan(0);
     await userEvent.click(button('Save play'));
     await waitFor(() => expect(savePlayDocV4).toHaveBeenCalled());
@@ -511,7 +516,9 @@ describe('building a play', () => {
 
   it('shows a stored defensive look and keeps it where it was saved', async () => {
     await newPlay();
-    const coverage = publishedLibrary().coverages[0];
+    const coverage = COVERAGES.find(c => c.id === 'cover-2')!;
+    expect(screen.getByRole('option', { name: 'Cover 2' })).toBeInTheDocument();
+    expect(screen.getAllByText('Draft — Coach Verify')).toHaveLength(1);
     await select('Defense shown', coverage.id);
     const defenders = () => [...desk().querySelectorAll('[data-testid="defender"]')].map(d => d.getAttribute('transform'));
     expect(defenders()).toHaveLength(11);

@@ -29,6 +29,9 @@ function progress(points:Call['routes'][number]['points'],phase:number) {
   }
   return active;
 }
+import {useInstall} from '../playbook2/v4/useInstall';
+import {InstallNotice} from '../playbook2/v4/InstallNotice';
+import {DemoPrintCards} from '../playbook2/v4/OutputCards';
 import {CoachDrafts} from './CoachDrafts';
 type StudyHeading=React.Ref<HTMLHeadingElement>;
 export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMirror,heading}:{
@@ -49,8 +52,11 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
   const looks=useMemo(()=>call?practiceLooks(call,flip):[],[call,flip]);
   const look=looks.find(option=>option.id===coverage);
   const live=look?.play;
-  const question=look?.read.question;
-  const model=useMemo(()=>live&&resolveLivePlay(live),[live]);
+  const install=useInstall(live);
+  const question=install?.paused('player-check')?undefined:look?.read.question;
+  const projected=install?.projected;
+  const held=install?.paused('3d');
+  const model=useMemo(()=>projected&&!held?resolveLivePlay(projected):undefined,[projected,held]);
   const cursor=phase*(model?.duration??0);
   const sample=useMemo(()=>model?.sample(cursor),[cursor,model]);
   const moving=sample?.positions;
@@ -73,8 +79,8 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
   const bottom=Math.min(model?.pass?-7.1:-4,...pts.map(p=>p.y))-1.8;
   const radius=Math.min(.98,span/18,...field.flatMap((p,i)=>field.slice(i+1).map(q=>.47*Math.hypot(p.x-q.x,p.y-q.y))));
   const launch=live&&rehearse&&<div className="pb-launch">
-    <small>{finish?'Full play':'QB view'}</small>
-    <button className="hub-primary" onClick={()=>{run(false);rehearse(live,cursor);}}><Box aria-hidden="true"/>Run in 3D</button>
+    <small>{install?.badge}</small>
+    <button disabled={held} className="hub-primary" onClick={()=>{run(false);rehearse(live,cursor);}}><Box aria-hidden="true"/>Run in 3D</button>
   </div>;
   const alignment=<div className="pb-alignment">
     <p>From the ball, positive values go right and upfield.</p>
@@ -86,9 +92,11 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
       <div>
         <h2 ref={heading} tabIndex={-1}>{call?.name??name}</h2>
         <small>2D chalkboard · {call?name:formation.family}{call&&!live?' · 2D only':''}</small>
+        {!launch&&<small>{install?.badge??'Draft — Coach Verify'}</small>}
       </div>
       {launch}
     </div>}
+    {fixed===undefined&&live&&<InstallNotice play={live} readOnly={!canEdit}/>}
     <div ref={board} className={zoomed?'pb-field enlarged':'pb-field'} tabIndex={zoomed?0:undefined}
       role={zoomed?'region':undefined} aria-label={zoomed?'Enlarged drawing. Scroll sideways to see all players.':undefined}>
     <svg className="hub-board pb-board" viewBox={[-span,-top,2*span,top-bottom].join(' ')} role="img"
@@ -133,7 +141,10 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
     </div>
     {zoomed&&<small>Scroll sideways to see all players.</small>}
     {fixed===undefined&&call&&<p className="pb-key">{question?<><strong>Ask the QB</strong> “{question}”</>:sideText(call.summary,flip)}</p>}
-    {fixed===undefined&&canEdit&&live&&rehearse&&<CoachDrafts play={live} rehearse={rehearse}/>}
+    {fixed===undefined&&canEdit&&live&&rehearse&&<>
+      <CoachDrafts play={live} rehearse={rehearse}/>
+      <DemoPrintCards play={live}/>
+    </>}
     {live&&model&&<details className="pb-notes pb-jobs">
       <summary>All 11 assignments</summary>
       <dl>{live.players.map(player=>{
@@ -152,7 +163,7 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
           </select>
         </div>
         <small role="status">Preview only. {look.play.concept?.family==='pass'?'Half slide '+look.play.formation.strength+'. The back scans away from the slide.':'The line shows an example fit against this front.'}
-          {look.draft&&' Review this draft coverage with your staff.'}</small>
+        </small>
         <p>{sideText(call.summary,flip)}</p>
       </>}
       {call&&<p>{model?'All 11 follow the rehearsal clock. Yellow lines show the stored paths. Timing is illustrative.':'Diagram only. Lines trace the main paths at equal progress. Check assignments and timing with your staff.'}</p>}

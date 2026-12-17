@@ -6,6 +6,9 @@ import {cameraNames} from '../playbook2/v4/studio';
 import {draftRef,readDraft,type DraftRef} from './coachDraftStore';
 import {stations,students,type Role} from './practice';
 
+import {installedBlockingNodeId,installedQuestionNodeId} from '../../football-core/installCheck';
+import {readInstall} from '../playbook2/v4/useInstall';
+
 const KEY='coach-core.demo.practice-moments.1';
 export type Moment={
   play:PlayDocV4; source?:DraftRef; pause:Pause; engine:string;
@@ -40,18 +43,26 @@ export function statusOf(m:Moment){
   if(current.revision!==m.source.revision)return 'Review needed. Your play is now at revision '+current.revision+'. This lesson stays on revision '+m.play.revision+'.';
   return '';
 }
+export function lessonReference(m:Moment){
+  const {paused,staff,badge}=readInstall(m.play);
+  if(m.engine!==ENGINE||paused('player-check'))return;
+  const nodeId=(group(m.position)==='OL'&&installedBlockingNodeId(m.play,staff))||installedQuestionNodeId(m.play,staff);
+  return nodeId?{nodeId,badge}:undefined;
+}
 export function ready(m:Moment){
   return !!(m.objective.trim()&&m.question.trim()&&m.job.trim()&&stations[m.period]&&
     eligible(m.position).some(p=>p[0]===m.recipient));
 }
 export function approve(m:Moment,role:Role):Moment{
-  return role==='Coach'&&ready(m)&&!statusOf(m)?{...m,approved:true}:m;
+  return role==='Coach'&&ready(m)&&!statusOf(m)&&lessonReference(m)?{...m,approved:true}:m;
 }
 // Only approved fields cross the demo role boundary. Never hand the player the
 // whole play, staff notes, another athlete's name or a mutable revision handle.
 export function card(m:Moment,role:Role,player:number){
   if(role!=='Player'||!m.approved||m.recipient!==player||!ready(m))return;
-  return {title:m.play.name,revision:m.play.revision,position:m.position,time:m.pause.time,
+  const ref=lessonReference(m);
+  if(!ref)return;
+  return {...ref,title:m.play.name,revision:m.play.revision,position:m.position,time:m.pause.time,
     event:m.event,example:m.pause.teaching?'Assignment example':'Rule-based example',
     job:m.job,objective:m.objective,question:m.question};
 }

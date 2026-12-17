@@ -65,7 +65,11 @@ fs.mkdirSync(dir,{recursive:true});
     }
     await click('Pause for a read');
     assert.equal(Number(await stage.getAttribute('data-time')),1.06);
-    await click('Show answer');assert.match(await p.locator('.ccr-decision').innerText(),/slant/i);
+    const check=p.locator('.ccr-decision').getByRole('button',{name:'Check',exact:true});
+    assert.ok(await check.isDisabled());
+    await p.getByLabel('Your answer',{exact:true}).fill('Check the safety and the inside linebacker.');
+    await check.click();
+    assert.match(await p.locator('.ccr-decision [role="status"]').innerText(),/slant/i);
     await click('2D');assert.equal(await stage.getAttribute('data-view'),'2d');
     await click('3D');await canvas.waitFor();
     assert.equal(Number(await stage.getAttribute('data-time')),1.06);

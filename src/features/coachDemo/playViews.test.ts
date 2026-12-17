@@ -14,7 +14,7 @@ describe('demo playbook', () => {
     const previews:PlayDocV4[]=[];
     const change=vi.fn();
     render(createElement(Study,{
-      day:freshDay(),change,initial:'Plays',coordinator:false,rehearse:play=>previews.push(play),
+      day:freshDay(),change,canEdit:true,initial:'Plays',coordinator:false,rehearse:play=>previews.push(play),
     }));
     const launch=()=>{
       fireEvent.click(screen.getByText('Run in 3D'));
@@ -31,6 +31,12 @@ describe('demo playbook', () => {
       concept:{id:'mesh'},formation:{strength:'left'},defense:{coverageId:'cover-1'},
     });
     fireEvent.click(screen.getByText('Inside Zone',{selector:'button'}));
+    expect(screen.getByText('Run in 3D')).toBeDisabled();
+    expect(screen.getByText('Mirror drawing')).toBeEnabled();
+    for (const name of ['C to MIKE','LT to WILL','Leave DE-W unblocked by design']) {
+      fireEvent.click(screen.getByRole('button',{name}));
+    }
+    expect(screen.getByText('Run in 3D')).toBeEnabled();
     expect(launch()).toMatchObject({
       concept:{id:'inside-zone@1'},formation:{strength:'right'},defense:{coverageId:'cover-3'},
     });

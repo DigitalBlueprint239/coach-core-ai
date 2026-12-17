@@ -2,7 +2,11 @@ import React,{useState} from 'react';
 import {clockText,stations,type Day} from './practice';
 import {ENGINE,coverName} from '../playbook2/v4/executionStudy';
 import {cameraNames} from '../playbook2/v4/studio';
-import {approve,card,eligible,group,ready,statusOf,type Moment} from './studioLesson';
+import {approve,card,eligible,group,lessonReference,ready,statusOf,type Moment} from './studioLesson';
+import {AnswerCheck} from '../playbook2/v4/AnswerCheck';
+import {PlayStamp} from '../playbook2/v4/PlayStamp';
+import {useInstall} from '../playbook2/v4/useInstall';
+import {readDraft} from './coachDraftStore';
 import './studioPractice.css';
 
 function summary(m:Moment){
@@ -12,7 +16,7 @@ export function StudioPractice({rows,save,day,review,preview}:{rows:Moment[];sav
   const [index,choose]=useState(0),[remove,confirm]=useState(false);
   const m=rows[index]??rows[0];
   if(!m)return null;
-  const warning=statusOf(m);
+  const warning=statusOf(m)||(!lessonReference(m)?'Review the install before sharing this check.':'');
   const roster=eligible(m.position),name=roster.find(p=>p[0]===m.recipient)?.[1];
   const change=(next:Moment)=>save(rows.map(r=>r===m?next:r));
   const start=clockText(day.mins.slice(0,m.period).reduce((a,b)=>a+b,0));
@@ -39,7 +43,7 @@ export function StudioPractice({rows,save,day,review,preview}:{rows:Moment[];sav
     <div className="hub-line">
       <button disabled={m.engine!==ENGINE} onClick={()=>review(m)}>Review moment</button>
       {m.approved?<><button onClick={()=>change({...m,approved:false})}>Withdraw lesson</button>
-        <button className="hub-primary" onClick={()=>preview(m.recipient)}>View as {name}</button></>:
+        <button className="hub-primary" disabled={!lessonReference(m)} onClick={()=>preview(m.recipient)}>View as {name}</button></>:
         <button className="hub-primary" disabled={!ready(m)||!!warning} onClick={()=>change(approve(m,'Coach'))}>Approve lesson for {name}</button>}
     </div>
     <details><summary>Staff observations and removal</summary>
@@ -52,17 +56,24 @@ export function StudioPractice({rows,save,day,review,preview}:{rows:Moment[];sav
 }
 export function PlayerMoment({lesson:m}:{lesson:NonNullable<ReturnType<typeof card>>}){
   return <section className="moment" aria-label="Approved play lesson">
-    <small>Coach approved · {m.example} · Rev {m.revision}</small>
+    <small>Coach approved · {m.example} · Rev {m.revision} · {m.badge}</small>
     <h2>{m.title} · {m.position}</h2>
     <p>{m.objective}</p>
-    <p><b>{m.event} · {m.time.toFixed(2)} s</b> · {m.question}</p>
-    <details><summary>Check my assignment</summary><p>{m.job}</p></details>
+    <p><b>{m.event} · {m.time.toFixed(2)} s</b></p>
+    <AnswerCheck key={JSON.stringify(m)} nodeId={m.nodeId} question={m.question} answer={m.job}/>
   </section>;
 }
 export function PrintedMoments({rows}:{rows:Moment[]}){
-  return <>{rows.map((m,i)=><div key={i}>
+  return <>{rows.map((m,i)=><PrintedMoment key={i} m={m}/>)}</>;
+}
+function PrintedMoment({m}:{m:Moment}){
+  const {badge,paused}=useInstall(m.play);
+  if(paused('print'))return <p>{m.play.name} · Print paused. Review the install.</p>;
+  const latest=m.source?readDraft(m.source.id)?.revision:undefined;
+  return <div>
     <h2>{stations[m.period]} · {group(m.position)} walkthrough</h2>
     <p>{summary(m)} · {coverName(m.play)} · {m.pause.teaching?'Assignment example':'Rule-based example'} · {m.approved?'Approved':'Staff draft'}</p>
     <p>{m.objective} {m.question} {m.job}</p>
-  </div>)}</>;
+    <PlayStamp play={m.play} badge={badge} latestRevision={latest}/>
+  </div>;
 }

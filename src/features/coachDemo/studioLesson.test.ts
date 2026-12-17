@@ -54,6 +54,18 @@ describe('one clock, separate scenarios and lessons',()=>{
     expect(scenarios({...base,defense:{...base.defense!,pressureIds:['d1']}})).toEqual([]);
     expect(JSON.stringify(base)).toBe(original);
   });
+  it('keeps an older QB lesson separate without losing current moments or granting new approval', () => {
+    const current=prepare(base,pause,12);
+    const older={...current,engine:'rehearsal-4.2',job:'Previous staff cue'};
+    saveMoments([older, current]);
+    const [old, latest]=restoreMoments();
+    expect(statusOf(old)).toMatch(/engine changed/);
+    expect(approve(old,'Coach').approved).toBe(false);
+    expect(card(old,'Player',12)).toBeUndefined();
+    expect(latest).toEqual(current);
+    expect(latest.job).toContain('SAM inside');
+  });
+
   it('pins the approved version and exposes only the intended card',()=>{
     const p=duplicatePlayDocV4({...base,notes:'staff strategy'},'slant-flat','Test play');
     const ref=saveDraft(p,{kind:'new'}),saved=readDraft(ref.id)!;

@@ -101,7 +101,8 @@ async function capture(){
    }
    await click('Pause for a read');
    await frame('QB view','Pause at the decision. Ask the quarterback what they see.',2.75,btn('Pause for a read'));
-   await click('Show answer');
+   await p.getByLabel('Your answer',{exact:true}).fill('Check the underneath defender.');
+   await click('Check');
    await frame('Head coach','Compare the read with the coaching point, then return to the play.',3.5,btn('Back to play'));
    await click('Back to play');await click('Practice');
    await frame('Practice','Time each period, then print a copy for the field.',2.75,btn('Print practice'));

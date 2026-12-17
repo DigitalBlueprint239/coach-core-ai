@@ -6,6 +6,7 @@ import '../playbook2/theme.css';
 import { RehearsalDialog } from '../playbook2/v4/RehearsalDialog';
 import { ArrowLeftRight, Box } from 'lucide-react';
 import { PlayCard } from '../playbook2/v4/PlayCard';
+import { useInstall } from '../playbook2/v4/useInstall';
 import './pinnedPlay.css';
 
 type Props = { teamId: string; teamName: string; focus: PinnedPracticePlay };
@@ -24,6 +25,7 @@ const PinnedPlay: React.FC<Props> = ({ teamId, teamName, focus }) => {
   const [result, setResult] = useState<Result>(null);
   const [dialog, setDialog] = useState<{ newer?: PlayDocV4 } | null>(null);
   const [pending, setPending] = useState(false);
+  const [latestRevision, setLatestRevision] = useState<number>();
   const [comparison, setComparison] = useState('');
   const compare = async () => {
     if (pending || !result || !('play' in result)) return;
@@ -43,6 +45,7 @@ const PinnedPlay: React.FC<Props> = ({ teamId, teamName, focus }) => {
       if (contents(original) !== contents(result.play) || contents(newer) !== contents(latest)) {
         throw new Error('Revision mismatch');
       }
+      setLatestRevision(latest.revision);
       if (latest.revision === revision) {
         setComparison('The playbook is still on revision ' + revision + '.');
         return;
@@ -94,10 +97,19 @@ const PinnedPlay: React.FC<Props> = ({ teamId, teamName, focus }) => {
       {dialog && <RehearsalDialog play={result.play} context={'Practice · Rev ' + revision} newer={dialog.newer} onClose={() => setDialog(null)} />}
       <section className="pb2 practice-pin" aria-label={`Pinned play revision ${revision}`}>
         <p className="practice-pin-label">Pinned play · Read only</p>
-        <PlayCard play={result.play} teamName={teamName} />
+        <PinnedCard play={result.play} teamName={teamName} latestRevision={latestRevision} />
       </section>
     </div>
   );
 };
+
+// Preserve the read-only pin. Learning a newer revision via Compare must not replace its content.
+function PinnedCard(props: React.ComponentProps<typeof PlayCard>) {
+  const { paused } = useInstall(props.play);
+  return <div className={paused('print') ? 'practice-print-paused' : undefined}>
+    {paused('print') && <p>Printing paused. Review the install with your staff.</p>}
+    <PlayCard {...props}/>
+  </div>;
+}
 
 export default PinnedPlay;

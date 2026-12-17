@@ -2,7 +2,10 @@ import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from '
 import { createPortal } from 'react-dom';
 import { ArrowRight, Copy, Download, FlipHorizontal2, PencilLine, Redo2, Undo2, X } from 'lucide-react';
 import { confirmProgression, inspectPlayV4 } from '../../football-core/checksV4';
-import { COVERAGES } from '../../football-core/content/defense.43';
+import { teachingLibrary } from '../../football-core/library';
+import { useInstall } from '../playbook2/v4/useInstall';
+import { InstallNotice } from '../playbook2/v4/InstallNotice';
+import { DemoPrintCards } from '../playbook2/v4/OutputCards';
 import { duplicatePlayDocV4, LIMITS, type PlayDocV4 } from '../../football-core/playDocumentV4';
 import { resolveLivePlay } from '../../football-core/livePlay';
 import {
@@ -146,11 +149,12 @@ function Editor({ start, rows, done }: {
   const id = state.selected ?? play.players.find(p => routeOf(play, p.id))?.id ?? play.players[0].id;
   const ref = source.kind === 'stored' ? source : undefined;
   const older = ref && history.find(r => r.id === ref.id)?.revisions.length !== ref.revision;
-  const { qb, zone, findings } = useMemo(() => inspectPlayV4(play), [play]);
+  const install = useInstall(play);
+  const { qb, zone, findings } = useMemo(() => inspectPlayV4(install.projected), [install.projected]);
   const concern = findings.find(f => f.severity === 'error' || (!zone && f.code === 'assignment.missing'))?.message;
   const saved = !!ref && !dirty;
-  const canRun = useMemo(() => saved && !concern && qb.kind !== 'review' && !!resolveLivePlay(play).finish,
-    [saved, concern, qb.kind, play]);
+  const canRun = useMemo(() => saved && !concern && qb.kind !== 'review' && !install.paused('3d') &&
+    !!resolveLivePlay(install.projected).finish, [saved, concern, qb.kind, install]);
   const reason = invalid[0] || (!play.name.trim() ? 'Give this play a name.' : '');
   const guidance = concern || (qb.kind === 'review' ? 'Check the QB read below before rehearsal.' :
     saved && !canRun ? '2D only. A full finish is unavailable for these assignments.' : '');
@@ -212,6 +216,9 @@ function Editor({ start, rows, done }: {
       <button type="button" onClick={() => close()} aria-label="Close editor"><X aria-hidden size={20}/></button>
     </div>
     <div className="draft-body">
+      <span>{install.badge}</span>
+      <InstallNotice play={play}/>
+      <DemoPrintCards play={play} draft={!saved} latestRevision={history.find(r => r.id === ref?.id)?.revisions.length}/>
       <div className="draft-meta">
         <label>Play name
           <input value={play.name} maxLength={LIMITS.nameChars}
@@ -241,8 +248,8 @@ function Editor({ start, rows, done }: {
               const next = e.target.value as CoverageId;
               edit(p => setDefense(p, next));
             }}>
-              {COVERAGES.filter(c => !zone || c.id !== 'cover-0').map(c =>
-                <option key={c.id} value={c.id}>{c.name}{c.verification.status === 'draft' ? ' · Draft' : ''}</option>)}
+              {teachingLibrary().coverages.filter(c => !zone || c.id !== 'cover-0').map(c =>
+                <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <p>4–3 Over teaching example. Defenders stay put when you move a player.</p>
