@@ -1,4 +1,5 @@
 import { SPREAD_FORMATIONS } from './content/formations.spread';
+import { zoneLock } from './filmZone';
 import { spreadSplits } from './receiverSplits';
 import { alignDefense } from './defense';
 import { FIELD_PROFILES, formationOf, LIMITS, type PlayDocV4 } from './playDocumentV4';
@@ -124,7 +125,9 @@ export function perimeter(play: PlayDocV4) {
   fill('SAM', -.79, -1.63, .1, .4);
   fill('SS', -.92, -1.55, .35, .45);
   fill('FS', 1.8, -2.24, .48, -.52);
-  fill('DE-W', 1.28, -2.83, .04, -.54);
+  // A locked end is fitted to the tackle by teachingMotion, not a free
+  // pursuer. Do not overwrite that contact with the chase path.
+  if(!zoneLock(play))fill('DE-W', 1.28, -2.83, .04, -.54);
 
   const locations = (moves: Move[], t: number): Record<string, Yards> =>
     Object.fromEntries(moves.map(m => [m.id, m.position(t)]));

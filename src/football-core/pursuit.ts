@@ -1,4 +1,5 @@
 import {FIELD_PROFILES, type PlayDocV4} from './playDocumentV4';
+import {zoneLock} from './filmZone';
 import {teachingMotion, type TeachingMotion} from './teachingMotion';
 import {positionOnTrack} from './timelineV4';
 import {bearing,between,ease,gap,local,mix,turn} from './throwFlight';
@@ -122,7 +123,12 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
   // Follow the widest nearby seam, then get vertical off the second step.
   const line=players.filter(p=>/^(LT|LG|C|RG|RT)$/.test(p.role)).map(p=>first.at[p.id]).sort((a,b)=>a.x-b.x);
   const lanes=line.slice(1).map((p,i)=>({x:(line[i].x+p.x)/2,width:p.x-line[i].x}));
-  const cut=lanes.sort((a,b)=>b.width-a.width-.21*(Math.abs(b.x-first.at[id].x)-Math.abs(a.x-first.at[id].x)))[0].x;
+  // With the backside tackle on the end, WILL is free. Grade the lane
+  // against his leverage at the press, not against his later pursuit path.
+  const will=run && zoneLock(play) ? defenders.find(d=>d.role==='WILL') : undefined;
+  const penalty=(x:number)=>will?Math.max(0,2.8-Math.abs(first.def[will.id].x-x)):0;
+  const cut=lanes.sort((a,b)=>b.width-a.width-.21*(Math.abs(b.x-first.at[id].x)-Math.abs(a.x-first.at[id].x))+
+    penalty(a.x)-penalty(b.x))[0].x;
   let tackle=-1;
   let helper:string|undefined, joined:number|undefined;
   function nearest(p:Yards,group:typeof defenders,loc:Points){

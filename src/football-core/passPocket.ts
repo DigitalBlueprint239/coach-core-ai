@@ -1,5 +1,6 @@
 // Deterministic rehearsal, in yards and nominal seconds. Keep protection decisions in
 // protectionReview and all route geometry in the stored tracks. Nothing is written back.
+import { slantJobs, slantPlan } from './slantPolicy';
 import { installedRead } from './passInstall';
 import { fieldCenterX } from './receiverSplits';
 import { FIELD_PROFILES, type PlayDocV4, type PlayPlayerV4, type DefenderV4 } from './playDocumentV4';
@@ -19,6 +20,10 @@ const phase=(t:number,start:number,end:number)=>{
 };
 type Points=Record<string,Yards>;
 type Match={player:PlayPlayerV4; rusher?:DefenderV4};
+type PassFit = {
+  task:'rush'|'man'|'wall'|'deep'|'middle'|'flat'|'hook'|'low';
+  key?:PlayPlayerV4;
+};
 const catchAt=.25;
 export type PassPocket=NonNullable<ReturnType<typeof passPocket>>;
 
@@ -37,18 +42,22 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
   const strong=play.formation.strength==='right'?1:-1;
   const slide=protection.side==='right'?1:-1;
   const rushers=d.defenders.filter(p=>['DE-S','DE-W','NT','DT-S'].includes(p.role)||d.pressureIds?.includes(p.id));
-  const pairs:Match[]=play.players.filter(p=>review.jobs[p.id]).map(player=>({
+  const pairs:Match[]=play.players.filter(p=>review.jobs[p.id]&&!routes.has(p.id)).map(player=>({
     player,rusher:rushers.find(r=>r.id===review.jobs[player.id].targetId),
   }));
   const read=installedRead(play);
   // A route edit can invalidate the installed read. In that case use a neutral
   // set relative to actual route length, never the obsolete progression.
   const quick=read?['slant-flat','stick'].includes(play.install!.id):timeline.duration<=2;
-  const plant=quick?.57:.98;
-  const decision=quick?1.06:play.install?.id==='mesh'&&read?2.45:1.68;
-  const timing=quick?'Catch and set':'Three-step drop';
+  const plan=read&&slantPlan(play);
+  const three=plan?.timing==='three_step_no_hitch'||plan?.timing==='three_and_sit_vs_press';
+  const sit=plan?.timing==='three_and_sit_vs_press'&&plan.press;
+  const plant=three?.98:quick?.57:.98;
+  const decision=three?(sit?1.51:1.23):quick?1.06:play.install?.id==='mesh'&&read?2.45:1.68;
+  const timing=three?(sit?'Three steps and sit':'Three steps, no hitch'):quick?'Catch and set':'Three-step drop';
   const jobs:Record<string,{title:string;detail:string;target?:string}>={
-    [qb.id]:{title:timing,detail:(quick?'Set the back foot and get ready to throw. ':'Gain depth, plant and hitch up in the pocket. ')+(read?.lines[2]??'Confirm the read for the current routes.')},
+    ...(plan?slantJobs(play,routes):{}),
+    [qb.id]:{title:timing,detail:(three?(sit?'Stay on the back foot while the receiver clears the jam. ':'Plant and throw in rhythm without a hitch. '):quick?'Set the back foot and get ready to throw. ':'Gain depth, plant and hitch up in the pocket. ')+(read?.lines[2]??'Confirm the read for the current routes.')},
   };
   for(const {player,rusher} of pairs){
     const job=review.jobs[player.id];
@@ -63,9 +72,9 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
   };
   function positions(t:number){
     const a:Points={};
-    const set=quick?.73*phase(t,.17,plant):
+    const set=quick&&!three?.73*phase(t,.17,plant):
       .68*phase(t,.16,.49)+.57*phase(t,.4,.74)+.55*phase(t,.64,plant);
-    const hitch=(quick?.16:.4)*phase(t,plant+.12,plant+.49);
+    const hitch=three||plan?.timing==='gun_catch_and_throw'?0:(quick?.16:.4)*phase(t,plant+.12,plant+.49);
     a[qb!.id]={x:qb!.at.x+strong*.1*phase(t,plant,plant+.42),y:qb!.at.y-set+hitch};
     for(const {player:p,rusher:r} of pairs){
       const {at,role}=p;
@@ -103,23 +112,56 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     'CB-S':wide[0],'CB-W':weak[0],SS:wide[1],SAM:wide[2],WILL:weak[1],
     MIKE:play.players.find(p=>p.role==='RB'&&routes.has(p.id)),
   };
+  const two=shell==='cover-2',quarters=shell==='cover-4';
+  // Keep the job table and motion on the same branch, including explicit
+  // pressure, changes in route availability and post-snap rotation.
+  function assignment(p:DefenderV4):PassFit {
+    const {role}=p;
+    if(rushers.includes(p))return {task:'rush',key:pairs.find(m=>m.rusher===p)?.player};
+    if(man&&manKey[role])return {task:'man',key:manKey[role]};
+    if((plan?.answer||plan?.needsOutlet)&&plan.twoHigh&&role===(two?'SAM':'SS')&&wide[0])return {task:'wall',key:wide[0]};
+    const corner=role.startsWith('CB');
+    const deep=corner?!two:role==='FS'?shell!=='cover-0':role==='SS'&&(two||quarters);
+    if(deep) {
+      if(role==='FS'&&!two&&!quarters)return {task:'middle'};
+      const threats=role==='CB-W'||role==='FS'?weak:wide;
+      return {task:'deep',key:threats[corner?0:1]};
+    }
+    if(role==='FS')return {task:'low'};
+    const flat=corner||role==='SS'||role==='WILL'&&!two||role==='SAM'&&quarters;
+    return {task:flat?'flat':'hook'};
+  }
+  const fits:Record<string,PassFit>=Object.fromEntries(d.defenders.map(p=>[p.id,assignment(p)]));
   function drop(p:DefenderV4,now:Points,t:number){
     const {at,role}=p;
-    const key=man&&manKey[role];
+    const fit=fits[p.id];
+    const key=fit.task==='man'&&fit.key;
     if(key){
       // Leverage with a cushion, then carry the live route. Bound the first
       // shuffle for linebackers who start well inside a slot receiver.
       const target=now[key.id], side=Math.sign(key.at.x);
       const trail={x:target.x+side*(role.startsWith('CB')?.91:-.9),y:target.y+1.28};
+      // Track a releasing back over the rush, rather than running through
+      // engaged linemen while the back is still scanning in the pocket.
+      if(plan&&key.role==='RB')trail.y=Math.max(trail.y,1.25);
       const budget=Math.max(0,t-.04)*5.9;
       return tween(at,trail,Math.min(phase(t,.04,.83),budget/Math.max(.1,distance(at,trail))));
     }
     const side=['CB-W','WILL','FS'].includes(role)?-strong:strong;
     const corner=role.startsWith('CB');
-    const two=shell==='cover-2',quarters=shell==='cover-4';
-    const deep=corner?!two:role==='FS'?shell!=='cover-0':role==='SS'&&(two||quarters);
-    if(deep){
-      const center=role==='FS'&&!two&&!quarters;
+    // Illustrate two different inside-help fits. In this Cover 2 example the
+    // hook linebacker walls the slant. In quarters the safety drives the
+    // inside break over #2. Both start at the installed landmark and have
+    // a finite closing budget. Never infer an open window from the shell.
+    if(fit.task==='wall'){
+      const path=timeline.tracks.find(r=>r.playerId===wide[0].id)!.path;
+      const end=path[path.length-1];
+      const wall={x:end.x-strong*.8,y:end.y-.45};
+      const pace=two?5.6:6.45;
+      return tween(at,wall,Math.min(1,Math.max(0,t-.04)*pace/Math.max(.1,distance(at,wall))));
+    }
+    if(fit.task==='middle'||fit.task==='deep'){
+      const center=fit.task==='middle';
       // Carry a boundary receiver inside the sideline, and let deep halves
       // work from the marked hashes instead of drifting to fixed ball offsets.
       const lane=corner?inside(side*17.6,2):center?0:side*(two?10.5:8.8)+(two?mid:0);
@@ -131,8 +173,8 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     }
     // Spot-drop examples. The flat player expands with the release, the
     // hooks gain depth inside. Never manufacture blitzers from a shell.
-    if(role==='FS')return tween(at,{x:-strong*4.9,y:3.75},phase(t,.1,1.16));
-    const flat=corner||role==='SS'||role==='WILL'&&!two||role==='SAM'&&quarters;
+    if(fit.task==='low')return tween(at,{x:-strong*4.9,y:3.75},phase(t,.1,1.16));
+    const flat=fit.task==='flat';
     const hook=role==='MIKE'?(shell==='cover-3'?-2.4:.25):role==='WILL'?-7.7:6.7;
     const flatWidth=corner?16.7:role==='WILL'?12.2:14.7;
     const x=flat?inside(side*flatWidth,1):strong*hook;
@@ -194,12 +236,12 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     for(const p of d!.defenders){
       if(!rushers.includes(p)){
         const at=defense[p.id]=landmark(p,t);
-        const key=man&&manKey[p.role];
+        const key=fits[p.id].task==='man'&&fits[p.id].key;
         const look=key?now[key.id]:passer;
         facingDefense[p.id]=Math.PI+limit(Math.atan2(at.x-look.x,at.y-look.y),1.1)*phase(t,.06,.58);
         continue;
       }
-      const blocker=pairs.find(m=>m.rusher===p)?.player;
+      const blocker=fits[p.id].key;
       const back=blocker?.role==='RB',edge=p.role.startsWith('DE');
       const angleIn=edge?.25:.12;
       const root=blocker?now[blocker.id]:passer;
@@ -229,5 +271,5 @@ export function passPocket(play:PlayDocV4,timeline:PlayTimeline,review?:Protecti
     if(t<catchAt)return {ball:tween({x:0,y:0},now[qb!.id],phase(t,0,catchAt))};
     return {ball:now[qb!.id],carrier:qb!.id};
   }
-  return {jobs,positions,motion,possession,decision,timing,plant};
+  return {jobs,positions,motion,possession,decision,timing,plant,fits,heldReason:undefined as string|undefined};
 }

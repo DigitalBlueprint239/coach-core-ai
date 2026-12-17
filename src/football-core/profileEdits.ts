@@ -49,7 +49,7 @@ export function setJurisdiction(play: PlayDocV4, id: string): PlayDocV4 {
   const fitted = play.fieldProfileId === target.fieldProfileId ? play : refitFieldGeometry(play, target.fieldProfileId);
   if (fitted.fieldProfileId !== target.fieldProfileId) return play;
   const next = reviewChanges(fitted);
-  if (play.ruleProfileId !== id) delete next.staffOverrides;
+  if (play.ruleProfileId !== id) { delete next.staffOverrides; delete next.installPolicy; }
   next.ruleProfileId = id;
   return next;
 }
@@ -82,6 +82,7 @@ export function setMotionTiming(play: PlayDocV4, playerId: PlayerId, timing?: Mo
   };
   const next = reviewChanges(play);
   delete next.install;
+  if (next.installPolicy?.kind==='slant-flat') delete next.installPolicy;
   next.assignments = play.assignments.map(a => a === motion ? changed : a);
   return next;
 }

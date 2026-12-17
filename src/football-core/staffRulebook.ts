@@ -1,3 +1,4 @@
+import {validPolicies, validPolicy, type FilmKind, type StaffInstallPolicy} from './filmInstall';
 import type { GateFinding } from './gateTypes';
 import { JURISDICTIONS, type JurisdictionId } from './jurisdiction';
 import { isStaffVariation, reviewedNode, RULE_NODES, type FootballRuleNode } from './ruleNode';
@@ -16,6 +17,7 @@ export interface StaffRulebook {
     callGrammar: { order: Array<'formation' | 'strength' | 'motion' | 'protection' | 'concept' | 'tag'>; separator: ' ' | '-' };
     callSheetPresets?: Array<{ id: string; situations: string[]; columns: number; source: 'wristband' | 'call-sheet' | 'belt-card' }>;
   }>;
+  filmPolicies?: Partial<Record<FilmKind, StaffInstallPolicy>>;
   decisions: Record<string, { variationId: string } | { askEveryTime: true }>;
   provenance: { createdBy: string; acceptedAiSuggestions?: string[] };
 }
@@ -196,7 +198,8 @@ function validSeason(season: string, year: unknown) {
 }
 
 function rulebook(v: unknown): v is StaffRulebook {
-  return object(v) && only(v, ['id','teamId','version','jurisdictionId','seasons','decisions','provenance']) &&
+  return object(v) && only(v, ['id','teamId','version','jurisdictionId','seasons','decisions','provenance','filmPolicies']) &&
+    (v.filmPolicies === undefined || validPolicies(v.filmPolicies)) &&
     text(v.teamId) && text(v.jurisdictionId) && Object.hasOwn(JURISDICTIONS, v.jurisdictionId) &&
     Number.isSafeInteger(v.version) && Number(v.version) > 0 && Number(v.version) < Number.MAX_SAFE_INTEGER &&
     v.id === 'staff-' + v.teamId + '@' + v.version &&
@@ -230,4 +233,12 @@ export function importStaffRulebook(json: string, scope?: StaffScope): StaffRule
 export function restoreStaffRulebook(current: StaffRulebook, json: string): StaffRulebook {
   const restored = importStaffRulebook(json, current);
   return revise(restored, Math.max(current.version, restored.version));
+}
+
+export function setFilmPolicy(rb: StaffRulebook, kind: FilmKind, policy?: StaffInstallPolicy) {
+  if (policy && !validPolicy(policy,kind)) throw new Error('This policy does not match the play family.');
+  const filmPolicies = {...rb.filmPolicies};
+  if (policy) filmPolicies[kind] = structuredClone(policy);
+  else delete filmPolicies[kind];
+  return revise({...rb,filmPolicies});
 }

@@ -1,3 +1,6 @@
+import {filmChoice,kindFor,policyHolds,validPolicy} from './filmInstall';
+import {projectFilmZone,zoneLock} from './filmZone';
+import {projectSlantPolicy} from './slantPolicy';
 // One pure review for every output. Only explicit, valid staff assignments may
 // enter the rehearsal projection. The source drawing and its revision stay intact.
 import { inspectPlayV4 } from './checksV4';
@@ -115,9 +118,22 @@ function choiceFor(play: PlayDocV4, staff: StaffRulebook | undefined, nodeId: st
 /** Stored per-play releases outrank staff choices. Recheck spacing and conflicts
  * after each proposed release. A stale convention never rewrites a stored one. */
 export function resolveStaffPlay(play: PlayDocV4, staff?: StaffRulebook, jurisdiction = jurisdictionForPlay(play)): PlayDocV4 {
+  if(play.installPolicy!==undefined && !validPolicy(play.installPolicy,kindFor(play))){
+    const drawing={...play};
+    delete drawing.installPolicy;
+    return drawing;
+  }
   const rb = scopedStaff(play, jurisdiction, staff);
-  if (play.concept?.id !== 'inside-zone@1' || !validOverrides(play) || jurisdiction.id !== play.ruleProfileId ||
+  if (!validOverrides(play) || jurisdiction.id !== play.ruleProfileId ||
       jurisdiction.playersPerSide !== 11 || jurisdiction.verification.status === 'insufficient') return play;
+  const kind = kindFor(play);
+  const policy = play.installPolicy ?? (kind && rb?.filmPolicies?.[kind]);
+  if (policy && validPolicy(policy,kind)) {
+    play = {...play,installPolicy:policy};
+    if (kind==='slant-flat') return projectSlantPolicy(play);
+    if (kind==='inside-zone') play = projectFilmZone(play);
+  }
+  if (play.concept?.id !== 'inside-zone@1') return play;
   let projection = play;
   for (const combo of zoneReview(play)?.combos ?? []) {
     if (combo.release) continue;
@@ -189,11 +205,13 @@ function zoneFindings(play: PlayDocV4, review: ZoneReview, ctx: InstallContext, 
   }
   for (const defender of play.defense!.defenders) {
     if (Math.abs(defender.at.x) >= 7 || defender.at.y > 7 || accounted.has(defender.role) || pending.has(defender.id)) continue;
+    if (defender.role==='WILL' && zoneLock(play)) continue;
     const edge = defender.role === 'DE-W' && play.assignments.some(a => a.kind === 'run-track' && a.track.side === 'strong');
     if (edge) {
       const node = RULE_NODES['inside-zone-edge@1'];
       const choice = choiceFor(play, staff, node.id);
       nodes.push(node.verification);
+      if (filmChoice(play,'iz_backside_end_rule')==='unblocked_by_design') continue;
       if (choice?.id === 'unblocked-by-design') {
         nodes.push(choice.verification);
         continue;
@@ -273,6 +291,21 @@ export function installCheck(play: PlayDocV4, ctx: InstallContext = { jurisdicti
   const staff = scopedStaff(play, jurisdiction, ctx.staff);
   const resolved = resolveStaffPlay(play, staff, jurisdiction);
   const findings = jurisdictionFindings(resolved, jurisdiction, ctx.timeline);
+  if(play.installPolicy!==undefined && !validPolicy(play.installPolicy,kindFor(play))){
+    findings.push({
+      gate:'G-variation-undecided',pauses:allOutputs(),playerIds:play.players.map(p=>p.id),
+      message:'Coach Choice Needed · The saved coaching choices do not match the current play.',
+      question:'Restore a matching version or clear the play choices and review this drawing.',
+    });
+  }
+  if (resolved.installPolicy && validPolicy(resolved.installPolicy,kindFor(resolved))) {
+    for (const {rule,reason} of policyHolds(resolved.installPolicy)) {
+      findings.push({gate:'G-variation-undecided', ruleLocator:rule.key, pauses:rule.roles.includes('QB')?['player-check']:[],
+        playerIds:play.players.filter(p=>rule.roles.includes(p.role)).map(p=>p.id),
+        defenderIds:play.defense?.defenders.filter(p=>rule.roles.includes(p.role)).map(p=>p.id),
+        message:'Coach Choice Needed · '+rule.label, question:reason});
+    }
+  }
   // A legitimate nickname can collide with an unchanged role in a new formation.
   // Check each unit independently, using the same names the sheet displays.
   if (staff?.seasons[jurisdiction.season]) {

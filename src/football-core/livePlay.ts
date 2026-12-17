@@ -5,6 +5,7 @@ import {resolveRehearsal,type Rehearsal} from './zoneRehearsal';
 import {teachingMotion,type TeachingMotion} from './teachingMotion';
 import {passDecision} from './passDecision';
 import {ZONE_CLOCK} from './runGame';
+import {zoneCutCue} from './filmZone';
 import {pursuit} from './pursuit';
 import {groundPocket} from './groundPocket';
 import {bearing,between,ease,local,makeThrow,mix,turn} from './throwFlight';
@@ -16,7 +17,18 @@ export function resolveLivePlay(play:PlayDocV4):Rehearsal {
   const back=play.players.find(p=>p.role==='RB');
   const run=!!base.perimeter;
   if(!qb||!play.defense||(!base.pass&&!run)||Object.keys(base.jobs).length!==11)return base;
-  const pick=base.pass?passDecision(play,base):undefined;
+  let hold:string|undefined;
+  const pick=base.pass?passDecision(play,base,reason=>{hold=reason;}):undefined;
+  if(hold&&base.pass){
+    // End a no-throw rehearsal at the staff whistle with possession intact.
+    // Never emit a target, a catch or a simulated legal throwaway from the pocket.
+    const readAt=base.pass.decision;
+    const duration=Math.max(base.duration,readAt+.58);
+    const events=base.events.filter(e=>e.label!=='Read'&&e.label!=='Finish');
+    events.push({t:readAt,label:'Read',detail:hold},{t:duration,label:'Whistle',detail:'No throw. Review the covered window.'});
+    return {...base,duration,events:events.sort((a,b)=>a.t-b.t),pass:{...base.pass,heldReason:hold},
+      jobs:{...base.jobs,[qb.id]:{title:'Protect the ball',detail:hold}}};
+  }
   if(!pick&&(!run||!back))return base;
   const targetId=pick?.targetId??back!.id;
   const readAt=pick?.readAt??ZONE_CLOCK.handoff;
@@ -27,7 +39,7 @@ export function resolveLivePlay(play:PlayDocV4):Rehearsal {
   const finish:Finish={
     kind:run?'run':'pass',qbId:qb.id,targetId,primaryId:pick?.primaryId??targetId,
     keyId:pick?.keyId,readAt,release,arrival,side,contact:0,whistle:0,result:'tackle',spot:{x:0,y:0},
-    reason:pick?.reason??'Press the guard, then cut through the open seam.',
+    reason:pick?.reason??zoneCutCue(play),
   };
   const continuation=pursuit(play,base,finish,start);
   const {whistle,result}=finish;

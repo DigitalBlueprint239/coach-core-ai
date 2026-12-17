@@ -70,6 +70,7 @@ function decision(id: string, kind: 'blocking-scheme' | 'conflict-defender', que
 
 // Relative roles survive a mirror. The protecting staff's call does not install a QB option.
 const nodes: FootballRuleNode[] = [
+  seed('defensive-fit@1','fit','allFilmJobs'),
   seed('inside-zone-give@1', 'read', 'zoneReview', ['inside-zone-blocking@1']),
   seed('inside-zone-blocking@1', 'blocking-scheme', 'zoneReview'),
   decision('inside-zone-edge@1', 'blocking-scheme', 'How do you account for DE-W on this called handoff?', [

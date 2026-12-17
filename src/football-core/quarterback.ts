@@ -49,6 +49,8 @@ export function drawingKey(play: PlayDocV4) {
     })),
     ...(p.staffOverrides ? [[p.staffOverrides.teamId, p.staffOverrides.jurisdictionId,
       Object.keys(p.staffOverrides.choices).sort().map(key => [key, p.staffOverrides!.choices[key]])]] : []),
+    ...(p.installPolicy ? [[p.installPolicy.kind,...Object.keys(p.installPolicy.install_options).sort()
+      .map(k=>[k,p.installPolicy!.install_options[k].selected])]] : []),
     // Keep the original key byte-for-byte for old cards with no staff calls.
     ...(p.install || p.protection || p.defense?.rotation || p.defense?.pressureIds?.length ? [[
       p.install?.id, p.install?.version, p.protection?.kind, p.protection?.side, p.protection?.pointId,

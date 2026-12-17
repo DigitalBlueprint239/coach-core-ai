@@ -1,3 +1,4 @@
+import {policyKind, validPolicy, type StaffInstallPolicy} from './filmInstall';
 // Canonical play document v4. Pure functions only: no Firebase, no UI.
 // Specification: docs/smart-playbook/SCHEMA_V4.md (the single authoritative description of this contract).
 //
@@ -90,7 +91,9 @@ export type ProvenanceV4 =
 /** A source assignment migration could not bind to a player with certainty. Preserved verbatim, never drawn. */
 export type UnresolvedAssignment = { source: Record<string, unknown>; reason: string };
 
+export type RoleCue = {side:'offense'|'defense';id:string;en?:string;es?:string};
 export type PlayDocV4 = {
+  coachingCues?:RoleCue[];
   schemaVersion: 4;
   teamId: string;
   name: string;
@@ -111,6 +114,7 @@ export type PlayDocV4 = {
     pressureIds?: string[];
   };
   /** Explicit staff choices apply only to this team and the stored competition. */
+  installPolicy?: StaffInstallPolicy;
   staffOverrides?: { teamId: string; jurisdictionId: string; choices: Record<string, string> };
   /** Optional staff calls. All references are to this revision's stable IDs. */
   install?: { id: string; version: 1 };
@@ -257,6 +261,21 @@ export function validatePlayDocV4(raw: unknown): string[] {
     }
   }
 
+  if (raw.installPolicy !== undefined) {
+    const family = policyKind(raw.concept,raw.install);
+    if (!validPolicy(raw.installPolicy,family)) p.push('Invalid coaching options for this play.');
+  }
+  if(raw.coachingCues!==undefined){
+    const seen=new Set<string>();
+    if(!Array.isArray(raw.coachingCues)||raw.coachingCues.length>44||raw.coachingCues.some(c=>{
+      if(!isObj(c)||Object.keys(c).some(k=>!['side','id','en','es'].includes(k))||typeof c.id!=='string'||
+        !(c.side==='offense'?ids.has(c.id):c.side==='defense'&&defenders.has(c.id))||
+        ![c.en,c.es].some(Boolean)||[c.en,c.es].some(s=>s!==undefined&&(typeof s!=='string'||s.length>180||/[\p{Cc}]/u.test(s))))return true;
+      const key=c.side+'/'+c.id;
+      if(seen.has(key))return true;
+      seen.add(key);return false;
+    }))p.push('Check the player, unit and wording for each position cue.');
+  }
   const overrides = raw.staffOverrides;
   if (overrides !== undefined && (!isObj(overrides) || overrides.teamId !== raw.teamId ||
       overrides.jurisdictionId !== raw.ruleProfileId || !isObj(overrides.choices) ||
@@ -581,4 +600,20 @@ export function readPlayDocumentV4(raw: unknown, id?: string): ReadPlayV4 {
       ? 'Version-1 play (pixel drawing): it has no football coordinates, so it cannot be read as football data.'
       : `Unknown play version: ${String(version)}`,
   );
+}
+
+export function roleCue(play:PlayDocV4,side:RoleCue['side'],id:string) {
+  return play.coachingCues?.find(c=>c.id===id&&c.side===side);
+}
+export function setRoleCue(play:PlayDocV4,side:RoleCue['side'],id:string,lang:'en'|'es',text:string):PlayDocV4 {
+  if(!(side==='offense'?play.players:play.defense?.defenders)?.some(p=>p.id===id)||text.length>180||/[\p{Cc}]/u.test(text))return play;
+  const cue:RoleCue={side,id,...roleCue(play,side,id)};
+  if(text.trim())cue[lang]=text;
+  else delete cue[lang];
+  const next={...play,coachingCues:play.coachingCues?.filter(c=>c.side!==side||c.id!==id)??[]};
+  if(cue.en||cue.es)next.coachingCues.push(cue);
+  if(next.coachingCues.length)return next;
+  const copy={...play};
+  delete copy.coachingCues;
+  return copy;
 }

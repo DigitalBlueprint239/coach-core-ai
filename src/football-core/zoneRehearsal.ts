@@ -1,7 +1,9 @@
 // Private teaching projection from one stored v4 revision. No view state, writes or library re-application.
 // Positions are absolute yards from the ball. Angles turn from upfield (+y) towards the right (+x).
 import { SPREAD_FORMATIONS } from './content/formations.spread';
+import { projectFilmZone, zoneDrift, zoneLandmark, zoneLock, zoneMovement } from './filmZone';
 import { perimeter } from './perimeter';
+import { projectSlantPolicy, slantTimeline } from './slantPolicy';
 import { passPocket, type PassPocket } from './passPocket';
 import { protectionReview } from './protection';
 import { strengthOf } from './formations';
@@ -13,7 +15,10 @@ import { buildTimeline, NOMINAL_SPEED_YD_PER_S, positionsAt, type TimelineTrack 
 import type { Yards } from './types';
 import { canClimb, CLIMB_START, climbMarks, invalidRelease, zoneCombos, type ZoneCombo } from './zoneCalls';
 
-type Job = { title: string; detail: string; target?: string; secondTarget?: string };
+type Job = {
+  title: string; detail: string; target?: string; secondTarget?: string;
+  replacementRoleId?: string; replacementPlayerId?: string;
+};
 type ZoneIssue = { code: string; message: string; playerIds: string[]; defenderIds?: string[] };
 export type ZoneReview = {
   paused: boolean;
@@ -151,6 +156,26 @@ function resolveRun(play: PlayDocV4): Supported | string {
     if (!matched) changed.push(b.blocker);
   }
   const conflict = changed.length ? `Review ${changed.join(', ')}. The stored assignment no longer fits this front.` : undefined;
+  // Only change the projected jobs. The original combo assignments remain
+  // available the next time a coach turns off the backside lock.
+  const lock=zoneLock(play);
+  if(lock) {
+    const backTackle=run.playSide===1?'LT':'RT';
+    const backGuard=run.playSide===1?'LG':'RG';
+    const tackle=run.blocks.find(b=>b.blocker===backTackle);
+    const guard=run.blocks.find(b=>b.blocker===backGuard);
+    const end=defense.defenders.find(d=>d.role==='DE-W');
+    if(!tackle || !guard || !end || tackle.target!=='NT' || guard.target!=='NT' ||
+      !run.unblocked.some(d=>d.defender==='DE-W') || dist(core[backTackle].at,end.at)>3.1)
+      return 'This lock needs the backside guard and tackle on the nose and a reachable backside end.';
+    Object.assign(tackle,{rule:'zone-playside', target:'DE-W',
+      rationale:'Lock DE-W outside. Do not chase the nose or climb to WILL.'});
+    Object.assign(guard,{rule:'zone-playside',rationale:'Secure the nose alone. The backside tackle locks DE-W.'});
+    delete tackle.climbTo;
+    delete guard.climbTo;
+    run.unblocked=run.unblocked.filter(d=>d.defender!=='DE-W');
+  }
+  play=projectFilmZone(play,run);
   const combos = zoneCombos(play,run,core);
   if (invalidRelease(play,combos)) return 'The saved climb no longer fits this double team or linebacker. Clear it and review the front.';
   // Once the staff assigns a climb, the convention's nearest-LB suggestion
@@ -164,6 +189,7 @@ function resolveRun(play: PlayDocV4): Supported | string {
     ...(subject?.defender ? {defenderIds: defense.defenders.filter(d => d.role === subject.defender).map(d => d.id)} : {}),
   }));
   const warnings = findings.map(f => f.message);
+  if(lock) warnings.push('The backside tackle locks DE-W. WILL is unblocked and is the runner’s cut key.');
   const edge = run.unblocked.find(d => d.reason.startsWith('Back-side end'));
   if (edge) warnings.push(`${edge.defender} is left unblocked by the line. Decide who accounts for the back side.`);
   const perimeter = run.unblocked.filter(d => d.reason.startsWith('Outside the box')).map(d => d.defender);
@@ -174,6 +200,7 @@ function resolveRun(play: PlayDocV4): Supported | string {
     for (const c of combos) if (!c.release) pendingReleases.push(`Both blockers stay on ${c.defender.role}. Decide who climbs.`);
     warnings.push(...pendingReleases);
     for (const d of box) {
+      if(lock && d.role==='WILL')continue;
       if (play.releases.some(r=>r.linebackerId === d.id) || run.blocks.some(b=>!b.target && b.climbTo === d.role)) continue;
       const message = `${d.role} is in the box and has no assigned blocker.`;
       warnings.push(message);
@@ -182,7 +209,8 @@ function resolveRun(play: PlayDocV4): Supported | string {
       });
       else pendingReleases.push(message);
     }
-    warnings.push('Coach-selected example. Confirm control of the down defender and read linebacker flow before releasing.');
+    warnings.push(zoneMovement(play) ? 'Synthetic movement example. Do not climb until your partner has control.' :
+      'Coach-selected example. Confirm control of the down defender and read linebacker flow before releasing.');
   }
   return { core, run, warnings, issues, conflict, combos, pendingReleases };
 }
@@ -218,8 +246,15 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
   const finish = ZONE_CLOCK.landmark;
   const receive = ZONE_CLOCK.receive;
   const guard = (['LG', 'RG'] as LineSlot[]).map(role => core[role]).find(p => p.at.x * dir > 0)!;
-  const landmark = { x: guard.at.x + dir * 0.45, y: guard.at.y - 0.35 };
-  const give = { x: QB.at.x - dir * 0.15, y: QB.at.y - 0.3 };
+  const aim=zoneLandmark(play);
+  const center=aim==='center', gap=aim.endsWith(' A gap');
+  const landmark = {
+    x: center ? core.C.at.x : gap ? (core.C.at.x+guard.at.x)/2 : guard.at.x+dir*.45,
+    y: (center ? core.C.at.y : guard.at.y)-.35,
+  };
+  // Align the exchange to the back's track while preserving the existing
+  // possession clock and common pocket used by the 2D and 3D renderers.
+  const give = { x: QB.at.x - dir * (center ? .35 : gap ? .24 : .15), y: QB.at.y - 0.3 };
   const take = { x: give.x + dir * 0.35, y: give.y + 0.95 };
   tracks[QB.id] = [{ t: 0, at: QB.at }, { t: receive, at: QB.at }, { t: mesh, at: give }];
   tracks[RB.id] = [
@@ -229,7 +264,11 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
     { t: finish, at: landmark },
   ];
   jobs[QB.id] = { title: 'Give to RB', detail: GIVE.rule };
-  jobs[RB.id] = { title: `Press ${side} guard`, detail: `Meet the QB, take the handoff and press the ${side} guard’s outside hip. Read the blocks before choosing a cut.` };
+  jobs[RB.id] = {
+    title: 'Press '+(center || gap ? aim : side+' guard'),
+    detail: 'Meet the QB, take the handoff and press the '+aim+'. '+
+      (zoneLock(play) ? 'WILL is unblocked. Cut away from his leverage.' : 'Read the blocks before choosing a cut.'),
+  };
   for (const b of run.blocks) {
     const target = b.target ?? b.climbTo;
     if (!target) continue;
@@ -240,7 +279,7 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
     const contact = { x: defender.at.x + xOffset, y: defender.at.y - 0.85 };
     tracks[player.id] = [
       { t: 0, at: player.at },
-      { t: step, at: { x: player.at.x + dir * 0.24, y: player.at.y + 0.12 } },
+      { t: step, at: { x: player.at.x + dir * (target==='DE-W' && zoneLock(play) ? -.24 : .24), y: player.at.y + 0.12 } },
       { t: b.target ? combo : finish, at: contact },
     ];
     const title = partner ? `Combo ${target} with ${partner.blocker}` : `${b.target ? 'Block' : 'Climb to'} ${target}`;
@@ -257,12 +296,23 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
     const partner = pair.players.find(p=>p.id === partnerId)!;
     const lb = pair.linebackers.find(d=>d.id === linebackerId)!;
     tracks[playerId].push(...climbMarks(pair,playerId,lb));
-    const cue = `${partner.role} stays on ${down}. Once secured, ${climber.role} climbs to ${lb.role}.`;
+    const dx=zoneDrift(play,pair.defender);
+    const overtake=dx*(partner.at.x-climber.at.x)>0;
+    const trigger=down==='DT-S' ? 'DT-S widens' : 'NT slants toward the ball';
+    const cue = overtake
+      ? `${trigger}. ${partner.role} takes control with both hands. Only then does ${climber.role} climb to ${lb.role}.`
+      : `${partner.role} stays on ${down}. Once secured, ${climber.role} climbs to ${lb.role}.`;
     cues.push(cue);
     jobs[playerId] = { target:down, secondTarget:lb.role,
       title:`Combo ${down} with ${partner.role} → ${lb.role}`, detail:cue };
     jobs[partnerId] = { target:down,
       title:`Hold ${down} · ${climber.role} to ${lb.role}`, detail:cue };
+    if(zoneMovement(play)) {
+      jobs[playerId].replacementRoleId=partner.role;
+      jobs[playerId].replacementPlayerId=partner.id;
+      jobs[partnerId].replacementRoleId=climber.role;
+      jobs[partnerId].replacementPlayerId=climber.id;
+    }
   }
   const events: Checkpoint[] = [
     { t: 0, label: 'Snap', detail: 'Watch the center snap to the QB in shotgun.' },
@@ -272,7 +322,7 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
     { t: combo, label: 'Combo', detail: cues.length ? 'Secure the down defender together. Read the linebacker before releasing.' : 'Find the double teams. Identify the linebacker and decide who climbs.' },
     ...(cues.length ? [{ t: CLIMB_START, label: 'Climb', detail: cues.join(' ') }] : []),
     { t: handoff, label: 'Handoff', detail: 'The RB takes the ball from the QB.' },
-    { t: times('runner-press'), label: 'Press', detail: `Follow the RB toward the ${side} guard’s outside hip.` },
+    { t: times('runner-press'), label: 'Press', detail: `Follow the RB toward the ${aim}.` },
     { t: finish, label: 'Landmark', detail: 'Stop at the landmark. The runner’s cut depends on how the blocks develop.' },
   ];
   return {
@@ -347,7 +397,8 @@ export function setZoneRelease(play: PlayDocV4, defenderId:string, playerId:stri
 /** Both renderers sample this projection at the same cursor. Only the explicit versioned template
  * supplies inferred run movement. A free-form block or motion has no path and stays stationary. */
 export function resolveRehearsal(play: PlayDocV4): Rehearsal {
-  const timeline = buildTimeline(play);
+  play = projectSlantPolicy(play);
+  const timeline = slantTimeline(play,buildTimeline(play));
   const projection = projectZone(play);
   const zone = !!projection;
   const run = projection?.run;
@@ -399,7 +450,7 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
       const segment = dist(track.path[i - 1], track.path[i]);
       distance += segment;
       if (segment === 0 || distance === track.lengthYd) continue;
-      const t = distance / NOMINAL_SPEED_YD_PER_S;
+      const t = (track.startsAt ?? 0) + distance / NOMINAL_SPEED_YD_PER_S;
       const detail = `${name(track.playerId)} reaches route point ${i}.`;
       const same = events.find(e => Math.abs(e.t - t) < 1e-6);
       if (same) same.detail += ` ${detail}`;

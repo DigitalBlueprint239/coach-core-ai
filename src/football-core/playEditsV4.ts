@@ -30,7 +30,10 @@ const has = (play: PlayDocV4, id: PlayerId) => play.players.some(p => p.id === i
 function resetChecks(play: PlayDocV4, geometry = false, defense = false): PlayDocV4 {
   const next = { ...play };
   delete next.hot;
-  if (geometry) delete next.install;
+  if (geometry) {
+    delete next.install;
+    if (next.installPolicy?.kind==='slant-flat') delete next.installPolicy;
+  }
   if (defense) delete next.releases;
   return next;
 }
@@ -278,6 +281,10 @@ export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): Play
   if (coverageId === null) {
     if (!play.defense) return play;
     const { defense: _defense, ...rest } = play;
+    if (rest.coachingCues) {
+      rest.coachingCues=rest.coachingCues.filter(c=>c.side==='offense');
+      if(!rest.coachingCues.length)delete rest.coachingCues;
+    }
     void _defense;
     return { ...resetChecks(rest, false, true), read: afterLookChange(play) };
   }

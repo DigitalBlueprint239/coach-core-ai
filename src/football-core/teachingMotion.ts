@@ -3,6 +3,7 @@
 import type { PlayDocV4 } from './playDocumentV4';
 import { NOMINAL_SPEED_YD_PER_S, type TimelineTrack } from './timelineV4';
 import { ZONE_CLOCK } from './runGame';
+import { zoneDrift, zoneMovement } from './filmZone';
 import type { Yards } from './types';
 import type { Rehearsal } from './zoneRehearsal';
 import { CLIMB_START } from './zoneCalls';
@@ -53,7 +54,7 @@ function offset(at: Yards, heading: number, forward: number, right = 0) {
 // the middle on that tie, keeping the authored path and speed unchanged.
 export function routeFacing(track: TimelineTrack, time: number) {
   const t = Math.min(track.endsAt, Math.max(0, time));
-  let angle = 0, previous = 0, elapsed = 0;
+  let angle = 0, previous = 0, elapsed = track.startsAt ?? 0;
   for (let i = 1; i < track.path.length; i++) {
     const a = track.path[i - 1], b = track.path[i];
     const duration = dist(a,b) / NOMINAL_SPEED_YD_PER_S;
@@ -225,6 +226,21 @@ export function teachingMotion(play: PlayDocV4, model: Rehearsal, time: number, 
   if(fit&&model.perimeter){
     Object.assign(defense,model.perimeter.defense(t));
     Object.assign(facingDefense,model.perimeter.facingDefense(t));
+  }
+  if(t>0 && zoneMovement(play)) {
+    // The simulated line movement is an input to an installed release,
+    // independent of the optional fit overlay. The down defender finishes
+    // square to the blocker who takes over before the climber departs.
+    for(const d of defenders) {
+      const dx=zoneDrift(play,d);
+      if(!dx)continue;
+      const pair=matches.filter(m=>m.defender.id===d.id);
+      const hold=pair.find(m=>!m.second), climb=pair.find(m=>m.second);
+      if(!hold || !climb || (hold.player.at.x-climb.player.at.x)*dx<=0)continue;
+      const step=ease(.05,ZONE_CLOCK.combo,t);
+      defense[d.id]={x:d.at.x+dx*step,y:d.at.y};
+      facingDefense[d.id]=turn(Math.PI,yaw(defense[d.id],positions[hold.player.id]),step);
+    }
   }
   // A short centered tangent softens changes in stride direction while preserving all path vertices.
   const before = model.sample(t - .11).positions;

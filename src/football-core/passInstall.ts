@@ -1,6 +1,7 @@
 // Versioned staff examples. These do not publish, rate or mutate the curated
 // concept library. Slots are resolved once when the coach applies the call.
 // On reopen, compare the complete stored routes before offering any read.
+import { filmChoice } from './filmInstall';
 import { isLineSlot, LINE_SLOTS } from './model';
 import { alignDefense } from './defense';
 import { FIELD_PROFILES, formationOf, type AssignmentV4, type PlayDocV4, type PlayPlayerV4 } from './playDocumentV4';
@@ -149,6 +150,7 @@ export function installPass(play: PlayDocV4, id: string): PlayDocV4 {
   const {call, routes} = option;
   const next = {...forInstall(play)};
   delete next.hot;
+  if(call.id!=='slant-flat')delete next.installPolicy;
   return {
     ...next, name: !play.name.trim() || play.name === 'New play' ? call.name : play.name,
     concept: {id, family:'pass'}, install: {id, version:1}, read: [],
@@ -261,6 +263,27 @@ export function installedRead(play: PlayDocV4): { title:string; reason:string; l
   const warning = rushers.length ? 'Check ' + rushers.join(' + ') + ' pressure and confirm the hot answer.' : 'Verify after the snap.';
   const extra = play.assignments.filter(a => a.kind === 'route').length > 4 ? ' Review the RB route separately.' : '';
   const lines=keys(option,coverage);
+  if(option.call.id==='slant-flat' && play.installPolicy?.kind==='slant-flat') {
+    const lion=filmChoice(play,'sf_concept_variant')==='dragon_lion_split';
+    const answer=filmChoice(play,'sf_mfo_and_inside_help_rule');
+    const full=play.protection?.kind==='full-slide';
+    const back=filmChoice(play,'sf_protection_package');
+    if(lion)lines[0]=lines[0].split(' · outside')[0]+' · Dragon strong, double slants weak.';
+    if(full)lines[1]+=' RB stays in. No checkdown.';
+    else if(back==='five_man_free_rb_release')lines[1]+=' RB releases immediately.';
+    else if(back==='six_man_half_slide_check_release')lines[1]+=' RB scans first. Release only when clear and eligible.';
+    if(answer && coverage){
+      const keys=slantFlatKeys(coverage);
+      const help=coverage==='cover-4'?'MIKE and SS':keys.help;
+      const read='Key '+keys.key+(help?', then check '+help+' inside. ':'. ');
+      const rule=answer==='throwaway_protect_ball'?'Protect the ball if the slant closes.':
+        answer==='checkdown_to_rb'?(full?'Choose a replacement outlet.':'If the slant closes, look for the releasing back.'):
+        answer==='switch_to_lion_side_vs_2high'&&lion?'Work the Lion side against two high.':
+        answer==='reset_backside_slant_flat'?'If the slant closes, reset to the opposite pair.':
+        'If the slant closes, check the flat'+(back&&!full?' or an eligible outlet.':'.');
+      lines[2]=read+rule;
+    }
+  }
   if (rushers.length && option.call.id==='slant-flat') lines[2] = warning;
   return { title:option.call.name, reason:'Staff example · ' + look + ' · ' + warning + extra, lines };
 }
