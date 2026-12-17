@@ -1,0 +1,77 @@
+.simple .skip-tools{position:fixed;left:1rem;top:-110px;padding:12px 18px;background:#123b6d;color:white;border-radius:6px;z-index:30}
+.simple .skip-tools:not(:focus){clip-path:inset(50%);pointer-events:none}
+.simple .skip-tools:focus{top:12px}
+@media screen{
+.hub.simple{--muted:#3b4d60}
+.simple .film-credit{color:var(--muted)}
+.simple .coach-teach .desk-film{min-width:0}
+@media(min-width:901px){
+  .simple .film-grid.teaching.coach-teach{grid-template-columns:minmax(340px,36%) minmax(0,1fr)}
+  .simple .hub-side:not(:has(nav)){min-height:65px}
+}
+.simple>main .coach-teach .desk-film .clip-jump{margin-top:8px}
+.simple>main .coach-teach .compose .clip-jump{font-size:15px;min-height:44px}
+.simple>main .coach-teach .compose .hub-check{min-height:44px;cursor:pointer}
+.simple>main .coach-review .hub-line h2{font-size:18px}
+.simple>main .coach-teach .reviewing .coach-task{margin:7px 0;line-height:1.3}
+.simple>main .coach-teach .reviewing .coach-review{margin-top:9px;padding-top:10px}
+.simple>main .coach-teach .reviewing .coach-review .hub-primary{width:100%}
+.simple>main .coach-teach .reviewing .coach-review textarea{padding-block:8px}
+.simple>main .coach-teach .reviewing .hub-line>small{font-size:14px}
+.simple>main .coach-teach .reviewing .coach-review .hub-tabs button{min-height:44px}
+.simple .coach-teach .coach-review .hub-check input{width:20px;height:20px}
+
+.simple>main .desk-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.simple .hub-side .hub-switch select{max-width:194px}
+.simple>main .teaching .compose {scroll-margin:12px}
+.simple .compose h2:focus{outline:none}
+.simple>main .teaching .compose label select,.simple>main .teaching textarea{font-size:16px}
+.simple>main .compose .draft-state{font-size:14px;color:#365470}
+.simple>main .compose .hub-line.draft-state{padding:0}
+.simple>main .teaching .compose .coach-note{color:#38546a;font-size:15px;margin-top:6px}
+.simple>main .teaching .compose .compose-send{font-size:16px}
+.simple .selection-notice{background:#edf5fc;border-radius:10px;padding:11px 14px}
+.simple .selection-notice .hub-line{gap:4px}
+.simple>main .selection-notice strong{font-size:16px;color:#123b6d}
+.simple>main .selection-notice small{font-size:14px}
+.simple>main .teaching .compose .saved-moment{border-left:0}
+.simple>main .compose .feedback-start{font-weight:700;color:#174674}
+.simple>main .teaching .compose .next-reply{width:100%;margin:9px 0}
+.simple>main .compose .decision{margin-top:9px}
+.simple>main .compose .player-jump{margin:7px 0 0}
+.simple>main .compose .assignment-picker{display:grid;gap:12px}
+.simple>main .compose .assignment-picker label{color:#354f66}
+.simple>main .compose .assignment-picker select{padding-inline:10px 3px}
+.simple>main .assigned-done h2{display:flex;align-items:center;gap:7px;color:#156446;margin-bottom:8px}
+.simple>main .assigned-done strong{color:var(--ink)}
+.simple>main .assigned-done .hub-link{min-height:44px}
+.simple>main .assign-more{border-top:1px solid var(--line);color:var(--navy);font-size:15px}
+.simple>main .assign-more select{width:100%;font-size:16px}
+.simple>main .confirm-people{margin:8px 0 12px;color:#385168}
+.simple>main :is(.confirm-people,.assign-more) summary{cursor:pointer;min-height:44px;padding-block:10px;font-weight:600}
+.simple>main .confirm-people ul{padding-left:20px;margin:2px 0 7px;max-height:190px;overflow:auto}
+.simple .clip-jump{display:none}
+@media(max-width:1080px){
+  .simple .hub-side .hub-switch select{max-width:180px}
+}
+@media(max-width:900px){
+  .simple .coach-teach .wide-help{display:none}
+  .simple .coach-teach .coach-review>*+*{margin-top:7px}
+  .simple>main .coach-teach .reviewing .coach-review .clip-jump{margin-block:3px}
+
+  .simple>main .review-links{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .simple>main .clip-jump{display:inline-flex}
+  .simple>main .desk-actions{gap:8px}
+  .simple .hub-side .hub-switch select{min-width:156px;max-width:min(53vw,197px);width:auto}
+}
+@media(max-width:540px){
+  .simple .hub-side .hub-switch select{min-width:0;width:52vw;font-size:14px}
+  .simple .hub-side .hub-switch label{clip-path:inset(50%);position:absolute;height:1px;width:1px;overflow:hidden}
+  .simple>main .desk-actions:has(.hub-link){flex-basis:100%;justify-content:space-between}
+  .simple>main .compose .compose-inputs{gap:9px}
+}
+@media(max-width:370px){
+  .simple .hub-side .hub-switch select{font-size:13px}
+  .simple .hub-brand{font-size:14px}
+}
+}

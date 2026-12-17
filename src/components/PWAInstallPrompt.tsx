@@ -51,10 +51,10 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
       const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
       const isInApp = (window.navigator as any).standalone === true;
       const isInstalled = isStandalone || isInApp;
-      
+
       setIsInstalled(isInstalled);
       setIsSupported('serviceWorker' in navigator && 'PushManager' in window);
-      
+
       if (isInstalled) {
         setIsVisible(false);
       }
@@ -79,7 +79,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
       setDeferredPrompt(event as BeforeInstallPromptEvent);
-      
+
       if (showOnLoad) {
         timeoutRef.current = setTimeout(() => {
           if (!isInstalled) {
@@ -102,7 +102,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
-      
+
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
@@ -124,10 +124,10 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
     try {
       // Show the install prompt
       await deferredPrompt.prompt();
-      
+
       // Wait for user choice
       const { outcome } = await deferredPrompt.userChoice;
-      
+
       if (outcome === 'accepted') {
         console.log('User accepted the install prompt');
         setIsInstalled(true);
@@ -169,26 +169,14 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
           </div>
           <div className="pwa-install-text">
             <h3>Install Coach Core AI</h3>
-            <p>Get the full app experience with offline access and notifications</p>
+            <p>Add Coach Core to your home screen. It still needs an internet connection.</p>
           </div>
         </div>
-        
+
         <div className="pwa-install-features">
           <div className="feature">
             <span className="feature-icon">📱</span>
             <span>App-like experience</span>
-          </div>
-          <div className="feature">
-            <span className="feature-icon">⚡</span>
-            <span>Faster loading</span>
-          </div>
-          <div className="feature">
-            <span className="feature-icon">🔔</span>
-            <span>Push notifications</span>
-          </div>
-          <div className="feature">
-            <span className="feature-icon">📴</span>
-            <span>Offline access</span>
           </div>
         </div>
 
@@ -204,7 +192,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
               'Install App'
             )}
           </button>
-          
+
           <button
             className="pwa-install-btn secondary"
             onClick={handleDismiss}
@@ -487,4 +475,4 @@ export const registerServiceWorker = async (): Promise<void> => {
   } catch (error) {
     console.warn('Could not remove the old service worker:', error);
   }
-}; 
+};

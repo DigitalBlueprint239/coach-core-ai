@@ -19,6 +19,17 @@ export const usePracticePlans = (teamId: string | undefined) => {
   const [plans, setPlans] = useState<PracticePlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const [observedTeam, setObservedTeam] = useState(teamId);
+  if (teamId !== observedTeam) {
+    setObservedTeam(teamId);
+    setPlans([]);
+    setLoading(!!teamId);
+    setError(null);
+    setListError(null);
+  }
 
   // Load plans on mount and when teamId changes
   useEffect(() => {
@@ -32,17 +43,25 @@ export const usePracticePlans = (teamId: string | undefined) => {
     setError(null);
 
     // Subscribe to real-time updates
+    let active = true;
     const unsubscribe = subscribeToPracticePlans(teamId, (updatedPlans) => {
+      if (!active) return;
       setPlans(updatedPlans);
+      setListError(null);
+      setLoading(false);
+    }, message => {
+      if (!active) return;
+      setPlans([]);
+      setListError(message);
       setLoading(false);
     });
 
-    return () => unsubscribe();
-  }, [teamId]);
+    return () => { active = false; unsubscribe(); };
+  }, [teamId, attempt]);
 
   const createPlan = useCallback(async (planData: Omit<PracticePlan, 'id' | 'teamId' | 'createdAt' | 'updatedAt' | 'createdBy'>) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await savePracticePlan(teamId, planData);
@@ -55,7 +74,7 @@ export const usePracticePlans = (teamId: string | undefined) => {
 
   const updatePlan = useCallback(async (planId: string, updates: Partial<PracticePlan>) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await updatePracticePlan(teamId, planId, updates);
@@ -68,7 +87,7 @@ export const usePracticePlans = (teamId: string | undefined) => {
 
   const removePlan = useCallback(async (planId: string) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await deletePracticePlan(teamId, planId);
@@ -83,6 +102,8 @@ export const usePracticePlans = (teamId: string | undefined) => {
     plans,
     loading,
     error,
+    listError,
+    retry: () => setAttempt(previous => previous + 1),
     createPlan,
     updatePlan,
     removePlan
@@ -94,6 +115,14 @@ export const usePlaybook = (teamId: string | undefined) => {
   const [plays, setPlays] = useState<Play[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [observedTeam, setObservedTeam] = useState(teamId);
+  if (teamId !== observedTeam) {
+    setObservedTeam(teamId);
+    setPlays([]);
+    setLoading(!!teamId);
+    setError(null);
+  }
 
   // Load plays on mount and when teamId changes
   useEffect(() => {
@@ -107,17 +136,25 @@ export const usePlaybook = (teamId: string | undefined) => {
     setError(null);
 
     // Subscribe to real-time updates
-    const unsubscribe = subscribeToPlays(teamId, (updatedPlays) => {
+    let active = true;
+    const unsubscribe = subscribeToPlays(teamId, updatedPlays => {
+      if (!active) return;
       setPlays(updatedPlays);
+      setError(null);
+      setLoading(false);
+    }, message => {
+      if (!active) return;
+      setPlays([]);
+      setError(message);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => { active = false; unsubscribe(); };
   }, [teamId]);
 
   const createPlay = useCallback(async (playData: Omit<Play, 'id' | 'teamId' | 'createdAt' | 'updatedAt' | 'createdBy'>) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await savePlay(teamId, playData);
@@ -130,7 +167,7 @@ export const usePlaybook = (teamId: string | undefined) => {
 
   const updatePlay = useCallback(async (playId: string, updates: Partial<Play>) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await firestoreUpdatePlay(teamId, playId, updates);
@@ -143,7 +180,7 @@ export const usePlaybook = (teamId: string | undefined) => {
 
   const removePlay = useCallback(async (playId: string) => {
     if (!teamId) throw new Error('No team selected');
-    
+
     try {
       setError(null);
       await deletePlay(teamId, playId);
@@ -178,7 +215,7 @@ export const useMigration = (teamId: string | undefined) => {
 
   const migrateData = useCallback(async () => {
     if (!teamId) throw new Error('No team selected');
-    
+
     setIsMigrating(true);
     try {
       await migrateFromLocalStorage(teamId);
@@ -195,4 +232,4 @@ export const useMigration = (teamId: string | undefined) => {
     hasLocalData,
     migrateData
   };
-}; 
+};

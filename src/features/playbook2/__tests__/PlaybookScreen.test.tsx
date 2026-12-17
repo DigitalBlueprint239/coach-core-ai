@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlaybookScreen from '../PlaybookScreen';
 import { listPlaysV2, loadTeamSettings, savePlayV2, saveTeamSettings } from '../playStore';
 import { savePlayDocV3 } from '../playStoreV3';
-import { playFromConcept } from '../playModel';
+import { playFromConcept, type TeamPlaybookSettings } from '../playModel';
 import { newInsideZoneDraft } from '../run/insideZoneDraft';
 import { publishedLibrary } from '../../../football-core';
 
@@ -21,7 +21,7 @@ vi.mock('../playStore', () => ({
   listPlaysV2: vi.fn(() => Promise.resolve([])),
   loadTeamSettings: vi.fn(() => Promise.resolve({ terminology: {}, level: 'jv', formations: [] })),
   savePlayV2: vi.fn(() => Promise.resolve('p1')),
-  saveTeamSettings: vi.fn(() => Promise.resolve()),
+  saveTeamSettings: vi.fn((_team: string, settings: TeamPlaybookSettings) => Promise.resolve(settings)),
   isStoreError: (e: unknown) => typeof e === 'object' && e !== null && 'kind' in e,
 }));
 
@@ -57,6 +57,28 @@ const openMore = async (item: string) => {
 };
 
 describe('PlaybookScreen', () => {
+  it('does not grant access from a team-only browser draft or a non-owner team selection', async () => {
+    localStorage.setItem('pb2:draft:t1', JSON.stringify(playFromConcept('t1', publishedLibrary().concepts[0], publishedLibrary().formations[0])));
+    env.team = { id: 't1', name: 'Eagles', ownerId: 'another' };
+    const tab = render(<PlaybookScreen />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Only the team owner/);
+    expect(loadTeamSettings).not.toHaveBeenCalled();
+    tab.unmount();
+    env.team = { id: 't1', name: 'Eagles', ownerId: 'coach1' };
+    await ready();
+    expect(screen.queryByRole('region', { name: 'Unsaved draft' })).not.toBeInTheDocument();
+    expect(localStorage.getItem('pb2:draft:t1')).not.toBeNull();
+  });
+  it.each([{ teamId: 't2', createdBy: 'coach1' }, { teamId: 't1', createdBy: 'coach2' }])(
+    'does not expose a mismatched draft even under the current owner and team key %#', async mismatch => {
+      const key = 'pb2:owner-draft:coach1:t1';
+      const seed = playFromConcept('t1', publishedLibrary().concepts[0], publishedLibrary().formations[0]);
+      localStorage.setItem(key, JSON.stringify({ ...seed, ...mismatch, name: 'Other team draft' }));
+      await ready();
+      expect(screen.queryByRole('region', { name: 'Unsaved draft' })).not.toBeInTheDocument();
+      expect(localStorage.getItem(key)).not.toBeNull();
+    },
+  );
   it('asks a signed-out coach to sign in', () => {
     env.user = null;
     render(<PlaybookScreen />);
@@ -240,7 +262,8 @@ describe('PlaybookScreen', () => {
     const h = screen.getByRole('textbox', { name: 'Your word for H (slot receiver)' });
     await userEvent.type(h, 'F');
     await userEvent.tab();
-    await waitFor(() => expect(saveTeamSettings).toHaveBeenCalledWith('t1', expect.objectContaining({ terminology: { H: 'F' } })));
+    await waitFor(() => expect(saveTeamSettings).toHaveBeenCalledWith('t1', expect.objectContaining({ terminology: { H: 'F' } }),
+      expect.objectContaining({ terminology: {} }), 'coach1'));
     const smash = screen.getByRole('textbox', { name: 'Your word for Smash (play)' });
     await userEvent.type(smash, 'Eagle');
     await userEvent.tab();
@@ -249,6 +272,41 @@ describe('PlaybookScreen', () => {
     expect(screen.getByTestId('title-block')).toHaveTextContent('EAGLE');
     await openMore('Library');
     expect(screen.getByRole('heading', { name: 'Eagle' })).toBeInTheDocument();
+  });
+
+  it('keeps the stored value on conflict and bases a deliberate retry on that value', async () => {
+    const current = { level: 'jv', terminology: { H: 'Hawk' }, formations: [] };
+    vi.mocked(saveTeamSettings).mockRejectedValueOnce({ kind: 'conflict', current, message: 'Another device changed the same word.' });
+    await ready();
+    await openMore('Terminology');
+    const h = screen.getByRole('textbox', { name: 'Your word for H (slot receiver)' });
+    await userEvent.type(h, 'F{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/same word/);
+    expect(h).toHaveValue('Hawk');
+    await userEvent.clear(h);
+    await userEvent.type(h, 'Falcon{Enter}');
+    await screen.findByText('Team settings saved.');
+    expect(saveTeamSettings).toHaveBeenLastCalledWith('t1', expect.objectContaining({ terminology: { H: 'Falcon' } }), current, 'coach1');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('serializes rapid blurs and keeps the next word while a previous save is pending', async () => {
+    let finish!: (value: TeamPlaybookSettings) => void;
+    vi.mocked(saveTeamSettings).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await ready();
+    await openMore('Terminology');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your word for H (slot receiver)' }), 'Fox{Enter}');
+    const x = screen.getByRole('textbox', { name: 'Your word for X (split end)' });
+    await userEvent.type(x, 'Eagle{Enter}');
+    await userEvent.type(x, 's');
+    expect(saveTeamSettings).toHaveBeenCalledTimes(1);
+    finish({ level: 'jv', terminology: { H: 'Fox' }, formations: [] });
+    await screen.findByText('Team settings saved.');
+    expect(saveTeamSettings).toHaveBeenCalledTimes(2);
+    expect(x).toHaveValue('Eagles');
+    await userEvent.tab();
+    await waitFor(() => expect(saveTeamSettings).toHaveBeenLastCalledWith('t1', expect.objectContaining({ terminology: { H: 'Fox', X: 'Eagles' } }),
+      expect.objectContaining({ terminology: { H: 'Fox', X: 'Eagle' } }), 'coach1'));
   });
 
   it("the assistant draws the opponent's main coverage and Add opens the play to save", async () => {

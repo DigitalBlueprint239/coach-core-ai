@@ -1,0 +1,4 @@
+# These bytes are inlined into the offline review file. Keep its SHA-256 portable.
+/public/THIRD-PARTY-NOTICES.txt text eol=lf
+/src/features/coachDemo/brand/Inter-LICENSE.txt text eol=lf
+/src/features/coachDemo/brand/field.svg text eol=lf

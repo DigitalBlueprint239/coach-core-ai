@@ -1,0 +1,234 @@
+@import '@fontsource/public-sans/latin-400.css';
+@import '@fontsource/public-sans/latin-600.css';
+@import '@fontsource/public-sans/latin-700.css';
+
+.cc-shell {
+  --cc-navy: #123b6d;
+  --cc-orange: #ff8a3d;
+  --cc-muted: #536173;
+  --cc-rule: #dce3ec;
+  min-height: 100vh;
+  background: #f5f7fa;
+  color: #14202e;
+  font-family: 'Public Sans', system-ui, sans-serif;
+}
+.cc-width {
+  width: min(94%, 85rem);
+  margin-inline: auto;
+}
+.cc-header {
+  background: var(--cc-navy);
+  color: white;
+}
+.cc-header-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+  gap: 1.25rem;
+  min-height: 4rem;
+  align-items: center;
+}
+.cc-brand, .cc-account, .cc-sign-out, .cc-nav button {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  white-space: nowrap;
+}
+.cc-brand {
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+.cc-brand svg {
+  width: 1.875rem;
+}
+.cc-team, .cc-account span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cc-team {
+  border-left: 1px solid #ffffff50;
+  padding-left: 1.25rem;
+  font-size: .925rem;
+  font-weight: 600;
+}
+.cc-account {
+  min-width: 0;
+  max-width: min(35vw, 24rem);
+  font-size: .825rem;
+  color: #e1ebf8;
+}
+.cc-account svg {
+  flex: none;
+}
+.cc-sign-out, .cc-nav button, .cc-shortcuts button {
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 600;
+}
+.cc-sign-out {
+  font-size: .85rem;
+  padding-inline: .625rem;
+  border-radius: .5rem;
+}
+.cc-sign-out:hover {
+  background: #ffffff18;
+}
+.cc-sign-out:focus-visible {
+  outline: 2px solid white;
+}
+.cc-nav {
+  background: white;
+  border-bottom: 1px solid var(--cc-rule);
+}
+.cc-nav-row {
+  display: flex;
+  gap: clamp(.5rem, 2vw, 2.25rem);
+}
+.cc-nav button {
+  position: relative;
+  min-height: 3.125rem;
+  color: var(--cc-muted);
+  padding: 0 .375rem;
+  font-size: .875rem;
+}
+.cc-nav button[aria-current], .cc-nav button:hover {
+  color: var(--cc-navy);
+}
+.cc-nav button[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--cc-orange);
+}
+.cc-nav button:focus-visible, .cc-shortcuts button:focus-visible {
+  outline: 2px solid #1f6feb;
+  outline-offset: -3px;
+}
+.cc-short-label {
+  display: none;
+}
+.cc-main {
+  padding-block: 1.25rem 3rem;
+}
+.cc-overview {
+  max-width: 48rem;
+  margin: clamp(1rem, 5vw, 4rem) auto;
+  overflow-wrap: anywhere;
+}
+.cc-overview h2 {
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  margin-bottom: .75rem;
+}
+.cc-shortcuts {
+  margin-top: 1.5rem;
+  border: 1px solid var(--cc-rule);
+  border-radius: .75rem;
+  background: white;
+  overflow: hidden;
+}
+.cc-shortcuts button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 1.375rem clamp(1rem, 3vw, 1.75rem);
+  text-align: left;
+  color: var(--cc-navy);
+}
+.cc-shortcuts button:hover {
+  background: #f1f6fc;
+}
+.cc-shortcuts button + button {
+  border-top: 1px solid var(--cc-rule);
+}
+.cc-shortcuts span {
+  color: var(--cc-muted);
+  font-size: .875rem;
+  font-weight: 400;
+}
+.cc-shortcuts strong {
+  display: block;
+  margin-bottom: .25rem;
+  color: var(--cc-navy);
+  font-size: 1.0625rem;
+}
+
+@media (max-width: 780px) {
+  .cc-header-row {
+    gap: .625rem;
+  }
+  .cc-team {
+    padding-left: .625rem;
+  }
+  .cc-nav-row {
+    justify-content: space-between;
+    gap: 0;
+  }
+  .cc-nav button {
+    font-size: .8rem;
+    gap: .375rem;
+    padding-inline: .125rem;
+  }
+}
+@media (max-width: 660px) {
+  .cc-header-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 .5rem;
+    padding: .25rem .25rem .65rem;
+  }
+  .cc-brand {
+    width: max-content;
+    font-size: 1.075rem;
+  }
+  .cc-brand svg {
+    width: 1.5rem;
+  }
+  .cc-sign-out {
+    grid-area: 1 / 2;
+    justify-self: end;
+    padding: 0;
+    font-size: .8rem;
+  }
+  .cc-team {
+    grid-area: 2 / 1;
+    border: 0;
+    padding: 0;
+    font-size: .8125rem;
+  }
+  .cc-account {
+    grid-area: 2 / 2;
+    max-width: 100%;
+    justify-self: end;
+    font-size: .75rem;
+  }
+  .cc-account svg, .cc-full-label {
+    display: none;
+  }
+  .cc-short-label {
+    display: block;
+  }
+  .cc-nav-row {
+    width: 100%;
+  }
+  .cc-nav button {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 3.6rem;
+    gap: .2rem;
+    font-size: .75rem;
+  }
+  .cc-main {
+    padding-block: .75rem 2rem;
+  }
+}
+@media print {
+  .cc-header, .cc-nav { display: none; }
+  .cc-shell { min-height: auto; background: white; }
+  .cc-main { padding: 0; width: 100%; }
+}

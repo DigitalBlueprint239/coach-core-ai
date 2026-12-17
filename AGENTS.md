@@ -9,3 +9,9 @@ Record commands, versions, failing stack traces (redacted), and test counts. Dis
 No secrets in frontend code, GitHub reports, or logs. Do not touch real Firebase data or deploy without authorization. Restrict preview access. Validate auth/rules and restore paths before beta.
 ## Deliverables
 At each PR, update shared context or sprint log with changed files, evidence, remaining blockers, next task owner.
+
+## V4 review handoff
+
+Read [Start here](docs/agent-handoff/START_HERE.md), [current state](docs/agent-handoff/CURRENT_STATE.md) and [development](docs/agent-handoff/DEVELOPMENT.md) after the shared context and sprint log. Follow the linked draft ref and application SHA. Confirm ownership before touching the recovery stack. Treat the offline demo as synthetic and the combined rules as test-only. No media redistribution, hosted preview, production data, merge or deployment without separate authorization.
+
+Use `npm ci`, `npm run typecheck`, `npm run lint`, `npm test -- --maxWorkers=4` and `npm run build` in a clean checkout. Use only local emulators for `npm run test:rules`, `npm run test:storage` and `npm run test:browser:v4`. See [validation](docs/agent-handoff/evidence/validation.md) for tool versions, browser prerequisites and baseline failures.

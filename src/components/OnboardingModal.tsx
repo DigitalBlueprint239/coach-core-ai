@@ -1,46 +1,37 @@
 // src/components/OnboardingModal.tsx
-import React, { useState } from 'react';
-import { LoadingState } from './LoadingStates';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
+// Every step describes something that works today. Features that are not built are named once, as not built.
+// src/components/__tests__/OnboardingModal.test.tsx fails if this copy starts promising them again.
 const ONBOARDING_STEPS = [
   {
-    title: 'Welcome to Coach Core AI!',
-    description: 'Your all-in-one sports coaching platform. Let’s get you started with a quick walkthrough.',
+    title: 'Welcome to Coach Core AI',
+    description: 'Plan practice and draw plays for your football team. Take a quick tour or close it to sign in.',
     illustration: '🏆'
   },
   {
-    title: 'Team Management',
-    description: 'Create or join a team to collaborate with coaches and players. Manage rosters, attendance, and more.',
+    title: 'Your team',
+    description: 'To create a team, verify your email and ask your program administrator for coach approval. Only the team owner can open its plays and practice plans.',
     illustration: '👥'
   },
   {
     title: 'Practice Planner',
-    description: 'Use the AI-powered planner to generate, customize, and save practice plans for your team.',
+    description: 'Choose a team you own in Teams. Open Practice Plans to write and save a practice for that team.',
     illustration: '📋'
   },
   {
     title: 'Smart Playbook',
-    description: 'Design plays with drag-and-drop, get AI suggestions, and share with your team. Touch-optimized for mobile!',
+    description: 'Lay out a play on the field. Check the save status before leaving the editor.',
     illustration: '🏈'
   },
   {
-    title: 'Analytics & Feedback',
-    description: 'Track player progress, attendance, and get actionable insights from your data.',
-    illustration: '📈'
+    title: 'Not available yet',
+    description: 'AI advice, analytics, sharing plays with other coaches or players, and full offline use are not built yet.',
+    illustration: '🚧'
   },
   {
-    title: 'AI Assistant',
-    description: 'Ask the AI for coaching advice, practice ideas, or game strategy. Get instant, personalized suggestions.',
-    illustration: '🤖'
-  },
-  {
-    title: 'Offline & PWA',
-    description: 'Install the app for offline access, push notifications, and a native-like experience on any device.',
-    illustration: '📱'
-  },
-  {
-    title: 'Ready to Get Started?',
-    description: 'You can start with your own team or try Demo Mode to explore all features with sample data.',
+    title: 'Ready to get started?',
+    description: 'Sign in and open Teams to choose your team or set one up.',
     illustration: '🚀'
   }
 ];
@@ -48,22 +39,31 @@ const ONBOARDING_STEPS = [
 interface OnboardingModalProps {
   open: boolean;
   onClose: () => void;
-  onDemoMode: () => void;
+  /** Accepted for compatibility; there is no demo mode, so nothing offers it. */
+  onDemoMode?: () => void;
   onComplete?: () => void;
   className?: string;
 }
 
-export const OnboardingModal: React.FC<OnboardingModalProps> = ({
-  open,
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({ open, ...props }) =>
+  open ? <Tour {...props} /> : null;
+
+const Tour: React.FC<Omit<OnboardingModalProps, 'open'>> = ({
   onClose,
-  onDemoMode,
   onComplete,
   className = ''
 }) => {
   const [step, setStep] = useState(0);
-  const [loadingDemo, setLoadingDemo] = useState(false);
-
-  if (!open) return null;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (typeof element.showModal === 'function') element.showModal();
+    else element.setAttribute('open', '');
+    return () => element.close?.();
+  }, []);
 
   const handleNext = () => {
     if (step < ONBOARDING_STEPS.length - 1) {
@@ -78,52 +78,29 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     if (step > 0) setStep(step - 1);
   };
 
-  const handleDemo = async () => {
-    setLoadingDemo(true);
-    try {
-      await onDemoMode();
-      onClose();
-    } finally {
-      setLoadingDemo(false);
-    }
-  };
-
   const { title, description, illustration } = ONBOARDING_STEPS[step];
 
   return (
-    <div className={`onboarding-modal-overlay ${className}`}>
-      <div className="onboarding-modal">
-        <div className="onboarding-illustration">{illustration}</div>
-        <h2 className="onboarding-title">{title}</h2>
-        <p className="onboarding-description">{description}</p>
+    <dialog ref={dialog} className={`onboarding-modal ${className}`} onCancel={onClose}
+      aria-labelledby={titleId} aria-describedby={descriptionId}>
+        <div aria-live="polite" aria-atomic="true">
+          <div className="onboarding-illustration" aria-hidden="true">{illustration}</div>
+          <p>Step {step + 1} of {ONBOARDING_STEPS.length}</p>
+          <h2 id={titleId} className="onboarding-title">{title}</h2>
+          <p id={descriptionId} className="onboarding-description">{description}</p>
+        </div>
 
         <div className="onboarding-actions">
-          {step === ONBOARDING_STEPS.length - 1 ? (
-            <>
-              <button
-                className="onboarding-btn demo"
-                onClick={handleDemo}
-                disabled={loadingDemo}
-              >
-                {loadingDemo ? <LoadingState type="spinner" size="small" text="Loading Demo..." /> : 'Try Demo Mode'}
-              </button>
-              <button
-                className="onboarding-btn primary"
-                onClick={handleNext}
-              >
-                Start Using Coach Core
-              </button>
-            </>
-          ) : (
-            <button
-              className="onboarding-btn primary"
-              onClick={handleNext}
-            >
-              {step === ONBOARDING_STEPS.length - 2 ? 'Finish' : 'Next'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="onboarding-btn primary"
+            onClick={handleNext}
+          >
+            {step === ONBOARDING_STEPS.length - 1 ? 'Start using Coach Core' : 'Next'}
+          </button>
           {step > 0 && (
             <button
+              type="button"
               className="onboarding-btn secondary"
               onClick={handleBack}
             >
@@ -131,27 +108,24 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             </button>
           )}
         </div>
-        <button className="onboarding-close" onClick={onClose} aria-label="Close onboarding">×</button>
-      </div>
+        <button type="button" className="onboarding-close" onClick={onClose} aria-label="Close onboarding">×</button>
       <style>{`
-        .onboarding-modal-overlay {
-          position: fixed;
-          top: 0; left: 0; right: 0; bottom: 0;
+        .onboarding-modal::backdrop {
           background: rgba(0,0,0,0.5);
-          z-index: 2000;
-          display: flex;
-          align-items: center;
-          justify-content: center;
         }
         .onboarding-modal {
+          margin: auto;
+          border: 0;
+          color: #123b6d;
           background: white;
           border-radius: 16px;
           box-shadow: 0 8px 32px rgba(0,0,0,0.18);
           padding: 2rem 2.5rem;
           max-width: 400px;
-          width: 100%;
+          width: calc(100% - 2rem);
+          max-height: 90dvh;
+          overflow-y: auto;
           text-align: center;
-          position: relative;
         }
         .onboarding-illustration {
           font-size: 3rem;
@@ -183,20 +157,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           transition: background 0.2s;
         }
         .onboarding-btn.primary {
-          background: linear-gradient(135deg, #0084ff, #00d4ff);
+          background: #123b6d;
           color: white;
         }
         .onboarding-btn.secondary {
           background: #f3f4f6;
           color: #374151;
-        }
-        .onboarding-btn.demo {
-          background: #fbbf24;
-          color: #111827;
-        }
-        .onboarding-btn:disabled {
-          opacity: 0.7;
-          cursor: not-allowed;
         }
         .onboarding-close {
           position: absolute;
@@ -205,7 +171,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           background: none;
           border: none;
           font-size: 1.5rem;
-          color: #aaa;
+          min-width: 44px;
+          min-height: 44px;
+          color: #374151;
           cursor: pointer;
         }
         .onboarding-close:hover {
@@ -218,6 +186,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           }
         }
       `}</style>
-    </div>
+    </dialog>
   );
-}; 
+};

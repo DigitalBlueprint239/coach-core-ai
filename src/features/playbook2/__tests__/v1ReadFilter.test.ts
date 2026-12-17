@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDocs, onSnapshot } from 'firebase/firestore';
+import { getDocsFromServer, onSnapshot } from 'firebase/firestore';
 import { getPlays, subscribeToPlays } from '../../../services/firestore';
 
 const docs = [
-  { id: 'v1', data: () => ({ name: 'Old Mesh', teamId: 't1' }) },
-  { id: 'v2', data: () => ({ name: 'New Smash', teamId: 't1', schemaVersion: 2, coordinateProfile: 'cc-yards-v1' }) },
+  { id: 'v1', metadata: { hasPendingWrites: false }, data: () => ({ name: 'Old Mesh', teamId: 't1' }) },
+  { id: 'v2', metadata: { hasPendingWrites: false }, data: () => ({ name: 'New Smash', teamId: 't1', schemaVersion: 2, coordinateProfile: 'cc-yards-v1' }) },
 ];
 
 // A signed-in coach, as services/firestore.ts learns it at load.
@@ -22,13 +22,13 @@ beforeEach(() => {
 
 describe('the version-1 Firestore play reads', () => {
   it('getPlays never returns a version-2 play', async () => {
-    vi.mocked(getDocs).mockResolvedValueOnce({ docs } as never);
+    vi.mocked(getDocsFromServer).mockResolvedValueOnce({ docs } as never);
     expect((await getPlays('t1')).map(p => p.id)).toEqual(['v1']);
   });
 
   it('subscribeToPlays never delivers a version-2 play', () => {
-    vi.mocked(onSnapshot).mockImplementationOnce(((_q: unknown, cb: (s: unknown) => void) => {
-      cb({ docs });
+    vi.mocked(onSnapshot).mockImplementationOnce(((_q: unknown, _options: unknown, cb: (s: unknown) => void) => {
+      cb({ docs, metadata: { fromCache: false } });
       return vi.fn();
     }) as never);
     const got: string[][] = [];

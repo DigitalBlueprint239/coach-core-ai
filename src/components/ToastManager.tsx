@@ -36,7 +36,7 @@ const ToastManager: React.FC<ToastManagerProps> = ({ children }) => {
   const showToast = useCallback((message: string, type: ToastMessage['type'], duration = 5000) => {
     const id = Math.random().toString(36).substr(2, 9);
     const newToast: ToastMessage = { id, message, type, duration };
-    
+
     setToasts(prev => [...prev, newToast]);
   }, []);
 
@@ -71,28 +71,19 @@ const ToastManager: React.FC<ToastManagerProps> = ({ children }) => {
   return (
     <ToastContext.Provider value={contextValue}>
       {children}
-      
-      {/* Toast Container */}
-      <div className="fixed top-4 right-4 z-50 space-y-2">
-        {toasts.map((toast, index) => (
-          <div
-            key={toast.id}
-            style={{
-              transform: `translateY(${index * 80}px)`,
-              zIndex: 1000 - index
-            }}
-          >
-            <Toast
-              message={toast.message}
-              type={toast.type}
-              duration={toast.duration}
-              onClose={() => removeToast(toast.id)}
-            />
-          </div>
+
+      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-sm flex-col gap-2">
+        {toasts.map(toast => (
+          <Toast key={toast.id}
+            message={toast.message}
+            type={toast.type}
+            duration={toast.duration}
+            onClose={() => removeToast(toast.id)}
+          />
         ))}
       </div>
     </ToastContext.Provider>
   );
 };
 
-export default ToastManager; 
+export default ToastManager;

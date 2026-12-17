@@ -98,8 +98,8 @@ describe('Firestore Service — subscription functions', () => {
       getApp: vi.fn(() => ({ name: '[DEFAULT]' })),
     }));
     vi.doMock('firebase/auth', () => ({
-      getAuth: vi.fn(() => ({ currentUser: null })),
-      onAuthStateChanged: vi.fn((_auth: any, cb: (u: null) => void) => { cb(null); return vi.fn(); }),
+      getAuth: vi.fn(() => ({ currentUser: { uid: 'coach' } })),
+      onAuthStateChanged: vi.fn((_auth: any, cb: (u: unknown) => void) => { cb({ uid: 'coach' }); return vi.fn(); }),
     }));
     vi.doMock('firebase/firestore', () => {
       const mockUnsub = vi.fn();
@@ -115,8 +115,9 @@ describe('Firestore Service — subscription functions', () => {
         query: vi.fn((...a: any[]) => a[0]),
         where: vi.fn(),
         orderBy: vi.fn(),
-        onSnapshot: vi.fn((_q: any, cb: (s: any) => void) => {
-          cb({ docs: [{ id: 'doc1', data: () => ({ name: 'P1', teamId: 't1' }) }] });
+        onSnapshot: vi.fn((_q: any, optionsOrCallback: any, next?: (s: any) => void) => {
+          const cb = typeof optionsOrCallback === 'function' ? optionsOrCallback : next;
+          cb({ metadata: { fromCache: false }, docs: [{ id: 'doc1', metadata: { hasPendingWrites: false }, data: () => ({ name: 'P1', teamId: 't1' }) }] });
           return mockUnsub;
         }),
         connectFirestoreEmulator: vi.fn(),
@@ -137,7 +138,7 @@ describe('Firestore Service — subscription functions', () => {
 
   it('subscribeToPlays calls callback with initial data', () => {
     const callback = vi.fn();
-    mod.subscribeToPlays('team1', callback);
+    mod.subscribeToPlays('t1', callback);
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith(
       expect.arrayContaining([

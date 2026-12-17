@@ -1,0 +1,12 @@
+.hub .moment {border:1px solid #b6cfe2;border-left:5px solid #165695;background:#fff;color:#10253e;padding:clamp(14px,2vw,24px);border-radius:12px;margin-bottom:20px;overflow-wrap:anywhere}
+.hub .moment h2 {margin:9px 0 4px;font-size:clamp(19px,2.4vw,25px)}
+.hub .moment p {margin:8px 0 14px;line-height:1.5;color:#294462}
+.hub .moment :is(small,label,summary){color:#204972;font-size:15px;font-weight:700}
+.hub .moment :is(input,select,textarea) {width:100%;max-width:100%;min-width:0;min-height:46px;padding:10px 12px;display:block;border:1px solid #728ba5;background:#fbfdff;color:#142c44;border-radius:7px;margin:5px 0 12px;font-size:16px}
+.hub .moment :is(select:disabled,input:read-only){opacity:1;color:#233e55;background:#edf3fa}
+.hub .moment .hub-line {justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hub .moment .hub-line select {width:auto;max-width:100%}
+.hub .moment :is(button,label){min-width:0;white-space:normal}
+.hub .moment summary {cursor:pointer;padding:12px 0 2px}
+.hub .moment-fields {display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:680px){.hub .moment-fields {grid-template-columns:1fr;gap:0}.hub .moment button {width:100%}}

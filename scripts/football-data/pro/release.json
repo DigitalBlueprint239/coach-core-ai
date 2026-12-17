@@ -1,0 +1,194 @@
+{
+  "source": "https://api.github.com/repos/nflverse/nflverse-data/releases/tags/pbp",
+  "release": 58152862,
+  "assets": [
+    {
+      "name": "play_by_play_1999.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_1999.csv.gz",
+      "bytes": 12836909,
+      "updated": "2025-04-30T06:32:43Z"
+    },
+    {
+      "name": "play_by_play_2000.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2000.csv.gz",
+      "bytes": 12972701,
+      "sha256": "18804cf9e8299adbbb6cdaca479aa2b33f3a76f4389afe5ccdc654b12477d7e8",
+      "updated": "2025-07-16T14:29:04Z"
+    },
+    {
+      "name": "play_by_play_2001.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2001.csv.gz",
+      "bytes": 14502688,
+      "sha256": "c0f9cf79af63a103b1bb6fc4476537b2df83e5e6d0934227f659e5d7e0c53297",
+      "updated": "2026-12-11T08:09:24Z"
+    },
+    {
+      "name": "play_by_play_2002.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2002.csv.gz",
+      "bytes": 15278645,
+      "sha256": "fd66b7ad737d7ac9b59ead6e4b565d0ef300d20771775c20c18c54e3ba0c99cf",
+      "updated": "2026-12-11T08:09:28Z"
+    },
+    {
+      "name": "play_by_play_2003.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2003.csv.gz",
+      "bytes": 15038168,
+      "sha256": "626bc90776e038a41155b25db0984cee111113dc04215314a27bf461725e9ee8",
+      "updated": "2026-12-01T18:59:15Z"
+    },
+    {
+      "name": "play_by_play_2004.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2004.csv.gz",
+      "bytes": 15003410,
+      "sha256": "6873eb1d4ae3c8164d7436f07c94a31dfad21a7ee11562c7abea4a5d0c0a4dd4",
+      "updated": "2026-12-01T18:59:22Z"
+    },
+    {
+      "name": "play_by_play_2005.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2005.csv.gz",
+      "bytes": 15036327,
+      "sha256": "a7722032d7b0a39e3b3c009cf407610a8a4d38666ec99f787d3fdd478d1e3cf3",
+      "updated": "2026-11-28T19:07:08Z"
+    },
+    {
+      "name": "play_by_play_2006.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2006.csv.gz",
+      "bytes": 17965744,
+      "sha256": "4aabf2e90c8a0002e87f4027ec6e9afd769b7abfed8c0ac6e294211f117ccea8",
+      "updated": "2026-12-04T09:14:53Z"
+    },
+    {
+      "name": "play_by_play_2007.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2007.csv.gz",
+      "bytes": 18117380,
+      "sha256": "cdfa504581619cb2886a1c4944f5d21557e7e3dd55cdba3db12a616ed5200e97",
+      "updated": "2026-12-04T09:14:58Z"
+    },
+    {
+      "name": "play_by_play_2008.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2008.csv.gz",
+      "bytes": 17978015,
+      "sha256": "73c602c15270c0face5e4d249cd452bfe9a8618642adec6f99660e26fca432fb",
+      "updated": "2026-12-04T09:14:59Z"
+    },
+    {
+      "name": "play_by_play_2009.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2009.csv.gz",
+      "bytes": 18345666,
+      "sha256": "fe9f62288deb74f9758520a7fc3be3ad2b510eda3967a810bd543ff6066afbc1",
+      "updated": "2026-12-04T09:15:09Z"
+    },
+    {
+      "name": "play_by_play_2010.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2010.csv.gz",
+      "bytes": 18492604,
+      "sha256": "7639772aa66a50347d67d8fe8acf880d11be651bbbfbfd0af0f9472cd9f3c27a",
+      "updated": "2026-12-04T09:15:15Z"
+    },
+    {
+      "name": "play_by_play_2011.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2011.csv.gz",
+      "bytes": 18668074,
+      "sha256": "dcacfa1632f6fb63ab4332a059933671686ecb03e1aef43810655ec24de9cfe3",
+      "updated": "2026-12-04T09:15:00Z"
+    },
+    {
+      "name": "play_by_play_2012.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2012.csv.gz",
+      "bytes": 18858956,
+      "sha256": "8e18b195cb2a7c86a1ccd1dfa3d92899508c83812f17c2b223bc0bf7e70af70f",
+      "updated": "2026-12-04T09:16:13Z"
+    },
+    {
+      "name": "play_by_play_2013.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2013.csv.gz",
+      "bytes": 19036914,
+      "sha256": "ae65aa9b064c5edb1251a92fccf959c3e60939422b304e792544e8e49ae5ec22",
+      "updated": "2026-12-04T09:16:16Z"
+    },
+    {
+      "name": "play_by_play_2014.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2014.csv.gz",
+      "bytes": 18894259,
+      "sha256": "f4ffb7614e2106608312a9fed1fde33b8f21af0cf2864c04629c4bc522c6e1f6",
+      "updated": "2026-12-04T09:16:10Z"
+    },
+    {
+      "name": "play_by_play_2015.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2015.csv.gz",
+      "bytes": 19129016,
+      "sha256": "110fd640ed1c37c01e8c9172b4dc5dd06f3054af5bd82a32523f7c7cce900f01",
+      "updated": "2026-11-28T19:09:47Z"
+    },
+    {
+      "name": "play_by_play_2016.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2016.csv.gz",
+      "bytes": 18724523,
+      "sha256": "07b7891c8423b5be02f51210c18b0ed30f41d5ee295552750fde811922428b85",
+      "updated": "2026-11-28T19:09:44Z"
+    },
+    {
+      "name": "play_by_play_2017.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2017.csv.gz",
+      "bytes": 18455773,
+      "sha256": "7e8fd25fff875bfe2712da4d0f8e0d2d23e29ade8ee6fadde65d01faeaa95128",
+      "updated": "2026-11-28T19:10:07Z"
+    },
+    {
+      "name": "play_by_play_2018.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2018.csv.gz",
+      "bytes": 18408874,
+      "sha256": "11617aecb99b99acfc053ee8eeb96f02d46c33e00e682d9395f0aabe3382d64f",
+      "updated": "2026-11-28T19:10:19Z"
+    },
+    {
+      "name": "play_by_play_2019.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2019.csv.gz",
+      "bytes": 18471896,
+      "sha256": "166a85ff5cb4fb6c76fa4d20c5614d1d73f83ed32b2f70516d89b0d6e4c7b5e0",
+      "updated": "2026-11-28T19:10:55Z"
+    },
+    {
+      "name": "play_by_play_2020.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2020.csv.gz",
+      "bytes": 18636421,
+      "sha256": "71550eb9d23b0d9e835c329a81018cda3d884145c80ac5969e091be84b806023",
+      "updated": "2026-11-28T19:11:25Z"
+    },
+    {
+      "name": "play_by_play_2021.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2021.csv.gz",
+      "bytes": 19537860,
+      "sha256": "82e8e33c8572d7551a7cb01478c0b728ceb6ee86c5d0ae1a6658611702bf3f67",
+      "updated": "2026-11-28T19:11:14Z"
+    },
+    {
+      "name": "play_by_play_2022.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2022.csv.gz",
+      "bytes": 19591668,
+      "sha256": "22a11c660d79125406a31ebf1af83d2df58fe32ca9b1ddc13a8582bf3daa1488",
+      "updated": "2026-11-28T19:11:33Z"
+    },
+    {
+      "name": "play_by_play_2023.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2023.csv.gz",
+      "bytes": 19670413,
+      "sha256": "05c0db35e6e7276f11b4e8495dac0c4a08a1dbc1890b4ce3b840761e3ce7f553",
+      "updated": "2026-11-28T19:11:28Z"
+    },
+    {
+      "name": "play_by_play_2024.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2024.csv.gz",
+      "bytes": 19571405,
+      "sha256": "323fe04d88243977fafb83749d797cf5aa742cd4056e24b1de9d3215db286b13",
+      "updated": "2026-11-28T19:11:40Z"
+    },
+    {
+      "name": "play_by_play_2025.csv.gz",
+      "url": "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2025.csv.gz",
+      "bytes": 19582786,
+      "sha256": "c5d8ea60b5b9163a6db133a0a7a868fb4a325cda03a22e9e1cf620a6868ac280",
+      "updated": "2026-11-28T19:12:15Z"
+    }
+  ]
+}

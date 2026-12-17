@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { TEAM_JOIN_ENABLED, useTeam } from '../contexts/TeamContext';
+import { CoachApprovalError, TEAM_JOIN_ENABLED, useTeam } from '../contexts/TeamContext';
+import { sendEmailVerification } from 'firebase/auth';
+import { Archive, ArchiveRestore, LogOut, ShieldCheck, UsersRound } from 'lucide-react';
+import { useAuth } from './AuthProvider';
 import { useToast } from './ToastManager';
 
 // Moves focus into a dialog's first field when it opens (the WAI-ARIA dialog pattern). Replaces autoFocus,
@@ -84,11 +87,11 @@ export const TeamSelector: React.FC = () => {
                   )}
                 </div>
                 <div className="text-xs text-gray-500 mt-1">
-                  Code: {team.code} • {team.memberIds.length} member{team.memberIds.length !== 1 ? 's' : ''}
+                  {team.code ? 'Team owner' : 'Member'}
                 </div>
               </button>
             ))}
-            
+
             <div className="border-t border-gray-200 mt-2 pt-2">
               <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 px-2">
                 Quick Actions
@@ -145,13 +148,34 @@ export const TeamSelector: React.FC = () => {
   );
 };
 
-export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ 
-  isOpen, 
-  onClose 
+export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
+  isOpen,
+  onClose
 }) => {
   const [teamName, setTeamName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const { createTeam } = useTeam();
+  const { user } = useAuth();
+  const [notice, setNotice] = useState('');
+  const [mail, setMail] = useState<'ready' | 'sending' | 'sent'>('ready');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!isOpen || !modal) return;
+    modal.showModal();
+    return () => modal.close();
+  }, [isOpen]);
+  const verify = async () => {
+    if (!user || mail !== 'ready') return;
+    setMail('sending');
+    try {
+      await sendEmailVerification(user);
+      setMail('sent');
+    } catch {
+      setNotice('Verification email unavailable. Wait a moment and try again.');
+      setMail('ready');
+    }
+  };
   const { showToast } = useToast();
   const inputRef = useFocusOnOpen(isOpen);
 
@@ -159,6 +183,7 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     e.preventDefault();
     if (!teamName.trim()) return;
 
+    setNotice('');
     setIsCreating(true);
     try {
       await createTeam(teamName.trim());
@@ -166,7 +191,8 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
       setTeamName('');
       onClose();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Failed to create team', 'error');
+      setNotice(error instanceof CoachApprovalError
+        ? error.message : 'Unable to confirm team creation. Check your connection and coach approval.');
     } finally {
       setIsCreating(false);
     }
@@ -175,13 +201,15 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md transform transition-all duration-200 ease-out">
+    <dialog ref={dialog} onCancel={onClose} aria-labelledby="create-team-title"
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-white p-0 shadow-2xl backdrop:bg-slate-950/55">
+      <div>
         <div className="p-6">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-semibold text-gray-900">Create New Team</h2>
+            <h2 id="create-team-title" className="text-xl font-semibold text-gray-900">Create New Team</h2>
             <button
               onClick={onClose}
+              aria-label="Close team setup"
               className="text-gray-400 hover:text-gray-600 transition-colors"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -189,7 +217,17 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
               </svg>
             </button>
           </div>
-          
+
+          <div className="mb-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
+            <strong className="flex items-center gap-2 text-slate-900"><ShieldCheck size={17} />Coach approval required</strong>
+            {notice ? <p className="mt-2 font-semibold text-red-800" role="alert">{notice}</p> :
+              <p className="mt-1">Only verified accounts approved by your program administrator can create teams.</p>}
+            {user && !user.emailVerified && (
+              <button type="button" className="mt-2 font-semibold text-blue-800 underline" onClick={verify} disabled={mail !== 'ready'}>
+                {mail === 'sent' ? 'Verification email sent' : mail === 'sending' ? 'Sending…' : 'Send verification email'}
+              </button>
+            )}
+          </div>
           <form onSubmit={handleSubmit}>
             <div className="mb-6">
               <label htmlFor="team-name" className="block text-sm font-medium text-gray-700 mb-2">
@@ -198,6 +236,7 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
               <input
                 type="text"
                 id="team-name"
+                maxLength={120}
                 value={teamName}
                 onChange={(e) => setTeamName(e.target.value)}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
@@ -206,7 +245,7 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
                 ref={inputRef}
               />
             </div>
-            
+
             <div className="flex justify-end space-x-3">
               <button
                 type="button"
@@ -233,13 +272,13 @@ export const CreateTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }>
           </form>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };
 
-export const JoinTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ 
-  isOpen, 
-  onClose 
+export const JoinTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
+  isOpen,
+  onClose
 }) => {
   const [teamCode, setTeamCode] = useState('');
   const [isJoining, setIsJoining] = useState(false);
@@ -281,7 +320,7 @@ export const JoinTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
               </svg>
             </button>
           </div>
-          
+
           <form onSubmit={handleSubmit}>
             <div className="mb-6">
               <label htmlFor="team-code" className="block text-sm font-medium text-gray-700 mb-2">
@@ -302,7 +341,7 @@ export const JoinTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
                 Enter the 6-character team code provided by your coach
               </p>
             </div>
-            
+
             <div className="flex justify-end space-x-3">
               <button
                 type="button"
@@ -335,110 +374,84 @@ export const JoinTeamModal: React.FC<{ isOpen: boolean; onClose: () => void }> =
 
 export const TeamManagement: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showJoinModal, setShowJoinModal] = useState(false);
-  const { currentTeam, userTeams, leaveTeam, switchTeam } = useTeam();
+  const { user } = useAuth();
+  const { currentTeam, userTeams, archivedTeams, leaveTeam, switchTeam, setTeamArchived } = useTeam();
   const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
 
-  const handleLeaveTeam = async () => {
-    if (!currentTeam) return;
-    
-    if (userTeams.length === 1) {
-      showToast('You must be a member of at least one team', 'error');
-      return;
-    }
-
+  const apply = async (id: string, action: 'leave' | 'archive' | 'restore') => {
+    setBusy(true);
     try {
-      await leaveTeam(currentTeam.id);
-      showToast('Successfully left team', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Failed to leave team', 'error');
+      if (action === 'leave') await leaveTeam(id);
+      else await setTeamArchived(id, action === 'archive');
+      showToast(action === 'leave' ? 'You left the team.' : action === 'archive' ? 'Team archived.' : 'Team restored.', 'success');
+    } catch {
+      showToast('Team access could not be updated. Reconnect and check your permissions.', 'error');
+    } finally {
+      setConfirmation(null);
+      setBusy(false);
     }
   };
-
+  const owner = !!currentTeam && currentTeam.ownerId === user?.uid;
   return (
-    <div className="bg-white rounded-lg shadow p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-semibold text-gray-900">Team Management</h2>
-        <div className="flex space-x-2">
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            Create Team
-          </button>
-          {TEAM_JOIN_ENABLED && (
-            <button
-              onClick={() => setShowJoinModal(true)}
-              className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500"
-            >
-              Join Team
-            </button>
-          )}
-        </div>
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6" aria-labelledby="team-heading">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="team-heading" className="flex items-center gap-2 text-xl font-bold text-slate-900">
+          <UsersRound size={22} /> Team Management
+        </h2>
+        <button type="button" onClick={() => setShowCreateModal(true)}
+          className="rounded-lg bg-[#123b6d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900">
+          Create Team
+        </button>
       </div>
-
-      <div className="space-y-4">
-        <div>
-          <h3 className="text-lg font-medium text-gray-900 mb-2">Current Team</h3>
-          {currentTeam ? (
-            <div className="bg-gray-50 rounded-lg p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-medium text-gray-900">{currentTeam.name}</h4>
-                  <p className="text-sm text-gray-600">Code: {currentTeam.code}</p>
-                  <p className="text-sm text-gray-600">
-                    {currentTeam.memberIds.length} member{currentTeam.memberIds.length !== 1 ? 's' : ''}
-                  </p>
-                </div>
-                {userTeams.length > 1 && (
-                  <button
-                    onClick={handleLeaveTeam}
-                    className="px-3 py-1 text-sm font-medium text-red-600 bg-red-100 rounded-md hover:bg-red-200 focus:outline-none focus:ring-2 focus:ring-red-500"
-                  >
-                    Leave Team
-                  </button>
-                )}
+      {currentTeam ? (
+        <div className="rounded-lg border border-blue-100 bg-slate-50 p-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Current team</p>
+          <h3 className="mt-1 break-words text-lg font-bold">{currentTeam.name}</h3>
+          <p className="mt-1 text-sm text-slate-600">{owner
+            ? 'Owner · ' + currentTeam.memberIds.length + (currentTeam.memberIds.length === 1 ? ' member' : ' members')
+            : 'Member · Only the owner can access the playbook and practice plans.'}</p>
+          {confirmation === currentTeam.id ? (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-white p-3" role="group" aria-label="Confirm team change">
+              <p className="text-sm">{owner
+                ? 'Archive this team? Plays, practice plans and files will be locked until you restore the team. Saved browser drafts stay on this device.'
+                : 'Leave this team? An administrator will need to restore your membership if you want to return.'}</p>
+              <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold">
+                <button type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+                <button type="button" className="text-red-800" disabled={busy}
+                  onClick={() => apply(currentTeam.id, owner ? 'archive' : 'leave')}>
+                  {busy ? 'Saving…' : owner ? 'Confirm archive' : 'Confirm leave'}
+                </button>
               </div>
             </div>
           ) : (
-            <p className="text-gray-500">No team selected</p>
+            <button type="button" disabled={busy} onClick={() => setConfirmation(currentTeam.id)}
+              className="mt-3 flex items-center gap-2 py-2 text-sm font-semibold text-red-800">
+              {owner ? <><Archive size={16} /> Archive team</> : <><LogOut size={16} /> Leave Team</>}
+            </button>
           )}
         </div>
-
-        {userTeams.length > 1 && (
-          <div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">Your Teams</h3>
-            <div className="space-y-2">
-              {userTeams.map((team) => (
-                <div
-                  key={team.id}
-                  className={`flex items-center justify-between p-3 rounded-lg border ${
-                    currentTeam?.id === team.id
-                      ? 'border-blue-300 bg-blue-50'
-                      : 'border-gray-200 bg-white'
-                  }`}
-                >
-                  <div>
-                    <h4 className="font-medium text-gray-900">{team.name}</h4>
-                    <p className="text-sm text-gray-600">Code: {team.code}</p>
-                  </div>
-                  {currentTeam?.id !== team.id && (
-                    <button
-                      onClick={() => switchTeam(team.id)}
-                      className="px-3 py-1 text-sm font-medium text-blue-600 bg-blue-100 rounded-md hover:bg-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      Switch to
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <CreateTeamModal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} />
-      <JoinTeamModal isOpen={showJoinModal} onClose={() => setShowJoinModal(false)} />
-    </div>
+      ) : <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">No active team. Create a team or ask your program administrator about access.</p>}
+      {userTeams.filter(t => t.id !== currentTeam?.id).map(t => (
+        <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-4">
+          <span className="break-words font-semibold">{t.name}</span>
+          <button type="button" disabled={busy} aria-label={'Switch to ' + t.name}
+            className="py-2 text-sm font-semibold text-blue-800"
+            onClick={() => { setConfirmation(null); switchTeam(t.id); }}>Switch to</button>
+        </div>
+      ))}
+      {archivedTeams.length > 0 && <h3 className="mt-6 font-bold">Archived teams</h3>}
+      {archivedTeams.map(t => (
+        <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-3">
+          <span className="break-words">{t.name}</span>
+          <button type="button" disabled={busy} aria-label={'Restore ' + t.name}
+            className="flex items-center gap-2 py-2 text-sm font-semibold text-blue-800" onClick={() => apply(t.id, 'restore')}>
+            <ArchiveRestore size={16} /> Restore
+          </button>
+        </div>
+      ))}
+      {showCreateModal && <CreateTeamModal isOpen onClose={() => setShowCreateModal(false)} />}
+    </section>
   );
-}; 
+};

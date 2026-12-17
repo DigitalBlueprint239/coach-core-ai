@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { useAuth } from '../AuthProvider';
 import { authErrorMessage } from './authErrors';
 
@@ -15,11 +15,28 @@ export const SignInScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<'email' | 'password' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const emailId = useId();
   const passwordId = useId();
+  const problemId = useId();
+  const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+
+  const clearMessages = () => {
+    setProblem(null);
+    setInvalidField(null);
+    setNotice(null);
+  };
+  const invalid = (field: 'email' | 'password', message: string | null) => {
+    setProblem(message);
+    setInvalidField(field);
+    (field === 'email' ? emailField : passwordField).current?.focus();
+  };
 
   const run = async (action: () => Promise<void>, onSuccess?: () => void) => {
+    if (busy) return;
+    clearMessages();
     setBusy(true);
     try {
       await action();
@@ -33,25 +50,25 @@ export const SignInScreen: React.FC = () => {
 
   const switchMode = (next: Mode) => {
     setMode(next);
-    setProblem(null);
-    setNotice(null);
+    setPassword('');
+    clearMessages();
   };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    setProblem(null);
-    setNotice(null);
+    if (busy) return;
+    clearMessages();
     if (!email.trim()) {
-      setProblem(authErrorMessage('auth/missing-email'));
+      invalid('email', authErrorMessage('auth/missing-email'));
       return;
     }
     if (!password) {
-      setProblem(authErrorMessage('auth/missing-password'));
+      invalid('password', authErrorMessage('auth/missing-password'));
       return;
     }
     if (mode === 'signUp') {
       if (password.length < MIN_PASSWORD_LENGTH) {
-        setProblem(authErrorMessage('auth/weak-password'));
+        invalid('password', authErrorMessage('auth/weak-password'));
         return;
       }
       void run(() => signUpWithEmail(email.trim(), password));
@@ -61,16 +78,15 @@ export const SignInScreen: React.FC = () => {
   };
 
   const handleForgotPassword = () => {
-    setProblem(null);
-    setNotice(null);
+    clearMessages();
     const address = email.trim();
     if (!address) {
-      setProblem('Enter your email above, then tap Forgot password? again.');
+      invalid('email', 'Enter your email above, then tap Forgot password? again.');
       return;
     }
     void run(
       () => sendPasswordReset(address),
-      () => setNotice('Check your email for a reset link.'),
+      () => setNotice('If you have an account with this email, check your inbox for a reset link.'),
     );
   };
 
@@ -82,11 +98,13 @@ export const SignInScreen: React.FC = () => {
     'block w-full min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500';
 
   return (
-    <div className="min-h-screen bg-gray-50 bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4 py-8">
+    <main className="min-h-screen bg-gray-50 bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4 py-8">
       <div className="bg-white w-full max-w-md rounded-xl p-6 shadow-2xl sm:p-8">
         <h1 className="text-center text-3xl font-bold text-gray-900">Coach Core AI</h1>
         <p className="mt-2 mb-6 text-center text-gray-600">
-          {mode === 'signIn' ? 'Sign in to your coaching account.' : 'Create your coaching account.'}
+          {mode === 'signIn'
+            ? 'Sign in to your coaching account.'
+            : 'Create your account. To set up a team, you’ll also need a verified email and coach approval from your program administrator.'}
         </p>
 
         <button
@@ -110,19 +128,23 @@ export const SignInScreen: React.FC = () => {
           <span className="h-px flex-1 bg-gray-200" />
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate aria-busy={busy} className="space-y-4">
           <div>
             <label htmlFor={emailId} className="mb-1 block text-sm font-medium text-gray-700">
               Email
             </label>
             <input
               id={emailId}
+              ref={emailField}
               type="email"
               inputMode="email"
               autoComplete="email"
               required
+              disabled={busy}
+              aria-invalid={invalidField === 'email'}
+              aria-describedby={invalidField === 'email' ? problemId : undefined}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { clearMessages(); setEmail(e.target.value); }}
               className={input}
             />
           </div>
@@ -132,18 +154,22 @@ export const SignInScreen: React.FC = () => {
             </label>
             <input
               id={passwordId}
+              ref={passwordField}
               type="password"
               autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
               required
+              disabled={busy}
+              aria-invalid={invalidField === 'password'}
+              aria-describedby={invalidField === 'password' ? problemId : undefined}
               minLength={mode === 'signUp' ? MIN_PASSWORD_LENGTH : undefined}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => { clearMessages(); setPassword(e.target.value); }}
               className={input}
             />
           </div>
 
           {problem && (
-            <p role="alert" className="text-sm text-red-700">
+            <p id={problemId} role="alert" className="text-sm text-red-700">
               {problem}
             </p>
           )}
@@ -166,7 +192,7 @@ export const SignInScreen: React.FC = () => {
               </button>
               <span className="text-sm text-gray-600">
                 New here?{' '}
-                <button type="button" onClick={() => switchMode('signUp')} className={linkButton}>
+                <button type="button" disabled={busy} onClick={() => switchMode('signUp')} className={linkButton}>
                   Create account
                 </button>
               </span>
@@ -174,14 +200,14 @@ export const SignInScreen: React.FC = () => {
           ) : (
             <span className="text-sm text-gray-600">
               Already have an account?{' '}
-              <button type="button" onClick={() => switchMode('signIn')} className={linkButton}>
+              <button type="button" disabled={busy} onClick={() => switchMode('signIn')} className={linkButton}>
                 Sign in
               </button>
             </span>
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 

@@ -48,6 +48,8 @@ export default defineConfig({
     port: 3000,
   },
   optimizeDeps: {
+    // Warm both imports together so loading the lazy 3D field never triggers a dev-server reload.
+    include: ['three', 'three/examples/jsm/loaders/GLTFLoader.js'],
     // Only the app's real entry (the repo root also holds old demo .html files), and let the dev-time
     // dependency scan read JSX in the Smart Playbook v1 .js files.
     entries: ['index.html'],
