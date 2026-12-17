@@ -85,7 +85,20 @@ export function fullLibrary(): Library {
   );
 }
 
-/** What coaches may see: publishable items, and claims whose concept and coverage are themselves publishable. */
+// Coaches can inspect draft examples without promoting them into recommendations.
+export function teachingLibrary(lib: Library = fullLibrary()): Library {
+  const visible = (x: { verification: Verification }) => x.verification.status !== 'rejected';
+  const concepts = lib.concepts.filter(visible);
+  const coverages = lib.coverages.filter(visible);
+  return {
+    formations: lib.formations.filter(visible), fronts: lib.fronts.filter(visible),
+    concepts, coverages,
+    matchups: lib.matchups.filter(m => visible(m) && concepts.some(c => c.id === m.concept) &&
+      coverages.some(c => c.id === m.beats)),
+  };
+}
+
+/** Publishable items and claims whose concept and coverage are themselves publishable. */
 export function publishedLibrary(lib: Library = fullLibrary()): Library {
   const item = (v: Verification) => isPublishable(v, 'item');
   const concepts = lib.concepts.filter(c => item(c.verification));

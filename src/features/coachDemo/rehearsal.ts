@@ -1,5 +1,6 @@
-import { SPREAD_FORMATIONS } from '../../football-core/content/formations.spread';
-import { COVERAGES } from '../../football-core/content/defense.43';
+import { teachingLibrary } from '../../football-core/library';
+import { installCheck } from '../../football-core/installCheck';
+import { STATUS_BADGE } from '../../football-core/verification';
 import { newZoneRehearsal, zoneReview } from '../../football-core/zoneRehearsal';
 import { setDefense, flipPlay } from '../../football-core/playEditsV4';
 import { createPlayDocV4 } from '../../football-core/playDocumentV4';
@@ -14,7 +15,7 @@ import type { DiagramFormation } from './catalogFormations';
 // formation. The research catalog can never write to an existing team.
 const zone=withPerimeter(newZoneRehearsal('local-example'));
 export function practicePlay(call:Play,mirror=false):PlayDocV4|undefined {
-  const formation=SPREAD_FORMATIONS.find(f=>f.id===call.formationId);
+  const formation=teachingLibrary().formations.find(f=>f.id===call.formationId);
   if (!formation) return;
   const base=createPlayDocV4('local-example',formation,call.name);
   const play=call.id===zone.concept?.id && call.formationId===zone.formation.sourceId ? zone
@@ -51,12 +52,12 @@ const questions:Record<string,string>={
   mesh:'As H and Y cross, who has room past the linebackers?',
   smash:'What would make you check the hitch before the corner route?',
   'curl-flat':'Where can you throw if the curl is covered?',
-  'slant-flat':'If the slant closes, where is your next window?',
+  'slant-flat':'Who is your first key, and what could close the slant window?',
   'four-verticals':'How does the safety alignment change which seam you check?',
   flood:'If the flat is covered, where do you look next?',
   stick:'If Y is covered inside, which route gives you width?',
 };
-export function demoRead(play:PlayDocV4):{question:string;answer:string}|undefined {
+export function demoRead(play:PlayDocV4):{question:string;answer:string;nodeId:string}|undefined {
   if (play.concept?.id===zone.concept!.id) {
     const review=zoneReview(play);
     const qb=play.players.find(p=>p.role==='QB');
@@ -64,13 +65,16 @@ export function demoRead(play:PlayDocV4):{question:string;answer:string}|undefin
     if (!review||review.paused||!qb||!rb||!review.jobs[qb.id]) return;
     const side=rb.at.x<qb.at.x?'right':'left';
     return {
-      question:'As the back crosses toward the '+side+' guard, do you give or keep?',
-      answer:review.jobs[qb.id].detail,
+      nodeId:'inside-zone-give@1',
+      question:'As the back crosses toward the '+side+' guard, what is your job at the mesh?',
+      answer:'This is a called handoff. '+review.jobs[qb.id].detail,
     };
   }
   const question=play.install&&questions[play.install.id];
+  // A pressure can remove the underneath key. Do not teach the base read on a blitz.
+  if (play.install?.id==='slant-flat' && (play.defense?.pressureIds?.length || play.hot)) return;
   const answer=installedRead(play)?.lines[2];
-  if (question&&answer) return {question,answer};
+  if (question&&answer&&play.install) return {question,answer,nodeId:play.install.id+'@'+play.install.version};
 }
 
 // Each option owns its projected play and read. A front that pauses a run
@@ -78,9 +82,10 @@ export function demoRead(play:PlayDocV4):{question:string;answer:string}|undefin
 export function practiceLooks(call:Play,mirror:boolean) {
   const base=practicePlay(call,mirror);
   if (!base) return [];
-  return COVERAGES.flatMap(({id,name,verification})=>{
+  return teachingLibrary().coverages.flatMap(({id,name})=>{
     const play=id===base.defense?.coverageId?base:setDefense(base,id);
     const read=demoRead(play);
-    return read?[{id,name,play,read,draft:verification.status==='draft'}]:[];
+    const {weakest}=installCheck(play);
+    return read&&weakest!=='rejected'?[{id,name,play,read,draft:weakest==='draft',badge:STATUS_BADGE[weakest]}]:[];
   });
 }

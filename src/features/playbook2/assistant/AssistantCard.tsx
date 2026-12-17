@@ -31,7 +31,7 @@ export const AssistantCard: React.FC<AssistantCardProps> = ({
 }) => {
   const ids = useId();
   const lib = useMemo(() => publishedLibrary(library), [library]);
-  // Only published coverages can be picked, so the sheet never draws an unverified defense.
+  // Use the reviewed library even when the editor is working from a separate draft template.
   const coverages = lib.coverages;
   const [freq, setFreq] = useState<Partial<Record<CoverageId, Frequency>>>({});
   const t = (s: string) => applyTerminology(s, terminology);
@@ -58,6 +58,15 @@ export const AssistantCard: React.FC<AssistantCardProps> = ({
   const [best, ...alternatives] = recs;
   const nameOf = (id: CoverageId) => coverages.find(c => c.id === id)?.name ?? id;
 
+  if (!coverages.length) {
+    return (
+      <section className="pb2-assistant" aria-labelledby={ids}>
+        <h2 id={ids} className="pb2-assistant-title">Coverage review pending</h2>
+        <p className="pb2-assistant-none">Recommendations will appear after review. You can still draw and save plays.</p>
+      </section>
+    );
+  }
+
   const summary = top
     ? `They play ${freq[top] === 'mostly' ? 'mostly ' : ''}${nameOf(top)}`
     : 'Tell me what coverages they play.';
@@ -69,7 +78,7 @@ export const AssistantCard: React.FC<AssistantCardProps> = ({
       </h2>
 
       {profile.coverages.length > 0 && !best && (
-        <p className="pb2-assistant-none">No verified play beats this defense at your level yet.</p>
+        <p className="pb2-assistant-none">No reviewed matchup for this defense at your level yet.</p>
       )}
 
       {best && (
