@@ -10,7 +10,9 @@ for (const [name, port] of [['FIREBASE_AUTH_EMULATOR_HOST', 9099], ['FIRESTORE_E
 for (const key of Object.keys(process.env)) {
   if (/^(REACT_APP_|SENTRY_|VITE_)/.test(key)) delete process.env[key];
 }
-process.env.REACT_APP_ENABLE_PLAYBOOK_V4 = 'true';
+// The team terminology editor still uses V2. Opt in only for its isolated browser test.
+if (process.env.CC_SETTINGS_BROWSER_TEST === 'true') process.env.REACT_APP_ENABLE_PLAYBOOK_V2 = 'true';
+else process.env.REACT_APP_ENABLE_PLAYBOOK_V4 = 'true';
 process.env.REACT_APP_AI_ENABLED = 'false';
 
 const port = process.env.CC_PARALLEL_BROWSER_TEST === 'true' ? 4188 : 4187;

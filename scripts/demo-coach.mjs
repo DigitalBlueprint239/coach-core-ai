@@ -20,6 +20,11 @@ export async function demoIdentity(email) {
   return users[0].localId;
 }
 
+export async function revokeDemoCoach(email) {
+  const localId = await demoIdentity(email);
+  await post('update', { localId, customAttributes: JSON.stringify({ coachApproved: false }) });
+}
+
 export async function approveDemoCoach(email) {
   const localId = await demoIdentity(email);
   await post('update', { localId, emailVerified: true, customAttributes: JSON.stringify({ coachApproved: true }) });

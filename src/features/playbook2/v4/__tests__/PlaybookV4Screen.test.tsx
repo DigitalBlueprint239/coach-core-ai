@@ -12,7 +12,7 @@ import { flipPlay } from '../../../../football-core/playEditsV4';
 import { newZoneRehearsal } from '../../../../football-core/zoneRehearsal';
 import { PlayCard } from '../PlayCard';
 import { protectionGaps } from '../coachingSheet';
-import { deletePlayV4, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4 } from '../../playStoreV4';
+import { deletePlayV4, loadPlayDocV4, loadPlayDocsV4, loadPlayRevisionV4, savePlayDocV4 } from '../../playStoreV4';
 import { draftKey, readDrafts } from '../useDraftV4';
 
 type Stored = { play: PlayDocV4; version: 2 | 3 | 4 };
@@ -36,6 +36,8 @@ vi.mock('../../playStoreV4', () => {
     message: "Couldn't save: this play was changed somewhere else since you opened it. Your changes are still here — reload to see the other version before saving again.",
   });
   return {
+    REVISION_RETENTION: 25,
+    loadPlayRevisionV4: vi.fn(),
     isPlayConflict: (e: unknown) => typeof e === 'object' && e !== null && (e as { kind?: unknown }).kind === 'conflict',
     loadPlayDocsV4: vi.fn(async () => ({
       plays: [...db.plays].map(([id, v]) => ({ ...structuredClone(v.play as object), id, sourceSchemaVersion: v.version })),
@@ -131,6 +133,102 @@ const local = () => readDrafts('coach1', 't1').drafts;
 const typeField = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('owner-scoped recovery and revision handoff', () => {
+  it('opens a retained revision only as a new draft and leaves the source revision intact', async () => {
+    const current = { ...basePlay('Head'), revision: 28 };
+    const earlier = { ...basePlay('Prior'), revision: 4 };
+    seed('a', current);
+    vi.mocked(loadPlayRevisionV4).mockResolvedValueOnce(earlier);
+    await openStored('Head');
+    await userEvent.click(button('Earlier versions'));
+    const picker = screen.getByRole('combobox', { name: 'Saved revision' });
+    expect(picker).toHaveValue('27');
+    expect(within(picker).getAllByRole('option')).toHaveLength(24);
+    expect(within(picker).queryByRole('option', { name: 'Revision 3' })).toBeNull();
+    expect(loadPlayRevisionV4).not.toHaveBeenCalled();
+    await userEvent.selectOptions(picker, '4');
+    await userEvent.click(button('Open as new draft'));
+    expect(loadPlayRevisionV4).toHaveBeenCalledWith('t1', 'a', 4);
+    expect(screen.getByLabelText('Play name')).toHaveValue('Prior (rev 4 copy)');
+    expect(screen.queryByRole('button', { name: 'Earlier versions' })).toBeNull();
+    expect(local()[0]).toMatchObject({ source: { kind: 'new' }, play: { revision: 1,
+      provenance: { origin: 'duplicated', sourceId: 'a', sourceRevision: 4 }, players: earlier.players } });
+    expect(savePlayDocV4).not.toHaveBeenCalled();
+    await userEvent.click(button('Save play'));
+    await screen.findByText('Saved to team');
+    expect(stored('play-1')!.play).toMatchObject({ revision: 1, assignments: earlier.assignments });
+    expect(stored('a')!.play).toEqual(current);
+  });
+
+  it('keeps the active play unchanged if the chosen revision has expired or cannot be verified', async () => {
+    seed('a', { ...basePlay('Head'), revision: 2 });
+    vi.mocked(loadPlayRevisionV4).mockRejectedValueOnce(new Error('invalid-revision'));
+    await openStored('Head');
+    await userEvent.click(button('Earlier versions'));
+    await userEvent.click(button('Open as new draft'));
+    expect(await screen.findByText(/Couldn’t verify revision 1/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Play name')).toHaveValue('Head');
+    expect(local()).toHaveLength(0);
+    expect(savePlayDocV4).not.toHaveBeenCalled();
+  });
+
+  it('never replaces newer edits or starts a draft in a new team when an earlier revision returns late', async () => {
+    seed('a', { ...basePlay('Head'), revision: 2 });
+    const pending = deferred<PlayDocV4>();
+    vi.mocked(loadPlayRevisionV4).mockReturnValueOnce(pending.promise);
+    const tab = await openStored('Head');
+    await userEvent.click(button('Earlier versions'));
+    await userEvent.click(button('Open as new draft'));
+    typeField('Play name', 'Working');
+    await act(async () => pending.resolve(basePlay('Previous')));
+    expect(screen.getByLabelText('Play name')).toHaveValue('Working');
+    expect(local()[0].play.name).toBe('Working');
+    expect(screen.queryByRole('button', { name: 'Earlier versions' })).toBeNull();
+    await userEvent.click(button('All plays'));
+    await userEvent.click(button('Open Head'));
+    const switched = deferred<PlayDocV4>();
+    vi.mocked(loadPlayRevisionV4).mockReturnValueOnce(switched.promise);
+    await userEvent.click(button('Earlier versions'));
+    await userEvent.click(button('Open as new draft'));
+    env.team = { id: 't2', name: 'Test', ownerId: 'coach1' };
+    db.plays.clear();
+    tab.rerender(<PlaybookV4Screen />);
+    await act(async () => switched.resolve(basePlay('Previous')));
+    expect(screen.queryByLabelText('Play name')).toBeNull();
+    expect(readDrafts('coach1', 't2').drafts).toHaveLength(0);
+    expect(local()).toHaveLength(1);
+  });
+
+  it('does not overwrite or clear a replacement backup while the original tab saves', async () => {
+    await newPlay();
+    typeField('Play name', 'Submitted');
+    const item = local()[0];
+    const replacement = JSON.stringify({ ...JSON.parse(item.raw), play: basePlay('Replacement') });
+    localStorage.setItem(item.key, replacement);
+    fireEvent(window, new StorageEvent('storage', { key: item.key, newValue: replacement }));
+    expect(screen.getByText('In memory only')).toBeInTheDocument();
+    typeField('Play name', 'Keep my version');
+    expect(localStorage.getItem(item.key)).toBe(replacement);
+    await userEvent.click(button('Save play'));
+    await screen.findByText('Saved to team');
+    expect(stored('play-1')!.play.name).toBe('Keep my version');
+    expect(localStorage.getItem(item.key)).toBe(replacement);
+    expect(screen.getByText(/Couldn’t remove a local draft/)).toBeInTheDocument();
+  });
+
+  it('cancels draft discard when a different tab changes its contents', async () => {
+    await newPlay();
+    const item = local()[0];
+    await userEvent.click(button('All plays'));
+    await userEvent.click(button('Discard'));
+    expect(button('Discard draft')).toBeInTheDocument();
+    const replacement = JSON.stringify({ ...JSON.parse(item.raw), play: basePlay('Newer work') });
+    localStorage.setItem(item.key, replacement);
+    fireEvent(window, new StorageEvent('storage', { key: item.key, newValue: replacement }));
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull();
+    expect(screen.getByText('Newer work')).toBeInTheDocument();
+    expect(localStorage.getItem(item.key)).toBe(replacement);
+  });
+
   it('edits a single axis without moving the other coordinate or changing route ownership', async () => {
     const play = basePlay('Test split');
     play.players.find(p => p.id === A)!.at.y = -1.6;
@@ -193,6 +291,19 @@ describe('owner-scoped recovery and revision handoff', () => {
     expect(loadPlayDocsV4).toHaveBeenCalledTimes(1);
   });
 
+  it('hides the editor and leaves recovery bytes untouched when the team is archived', async () => {
+    const tab = await newPlay();
+    typeField('Play name', 'Archived work');
+    const backup = local()[0];
+    env.team = { id: 't1', name: 'Eagles', ownerId: 'coach1', archived: true };
+    tab.rerender(<PlaybookV4Screen />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Restore this team');
+    expect(screen.queryByLabelText('Play name')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(localStorage.getItem(backup.key)).toBe(backup.raw);
+    expect(loadPlayDocsV4).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects mismatched payload scope and unsafe stored targets while preserving the original bytes', async () => {
     const tab = await newPlay();
     const [item] = local();
@@ -203,11 +314,14 @@ describe('owner-scoped recovery and revision handoff', () => {
       { ...data, play: { ...data.play, teamId: 'another-team' } },
       { ...data, source: { kind: 'stored', id: 'a', revision: 999 } },
       { ...data, source: { kind: 'stored', id: 'a/b/c', revision: 1 } },
+      { ...data, source: { kind: 'stored', id: '   ', revision: 1 } },
     ]) {
       localStorage.setItem(item.key, JSON.stringify(forged));
       expect(local()).toHaveLength(0);
       expect(localStorage.getItem(item.key)).toEqual(JSON.stringify(forged));
     }
+    localStorage.setItem(draftKey('coach1', 't1'), JSON.stringify({ ...data, uid: 'another-coach' }));
+    expect(local()).toHaveLength(0);
     await openLibrary();
     expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument();
     expect(savePlayDocV4).not.toHaveBeenCalled();
@@ -726,7 +840,7 @@ describe('organising plays', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete Smash' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete play' }));
-    await waitFor(() => expect(deletePlayV4).toHaveBeenCalledWith('t1', 'b', 1));
+    await waitFor(() => expect(deletePlayV4).toHaveBeenCalledWith('t1', 'b', 1, 'coach1'));
     expect(await screen.findByText('Play deleted.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: 'Smash' })).not.toBeInTheDocument();
     expect(db.plays.has('a')).toBe(true);

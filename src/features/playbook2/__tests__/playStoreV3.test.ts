@@ -5,7 +5,7 @@ import { SPREAD_FORMATIONS } from '../../../football-core/content/formations.spr
 
 const store = vi.hoisted(() => ({ docs: new Map<string, Record<string, unknown>>(), nextId: 1, writes: 0 }));
 
-vi.mock('../../../firebase', () => ({ db: {} }));
+vi.mock('../../../firebase', () => ({ db: {}, auth: { currentUser: { uid: 'coach1', isAnonymous: false } } }));
 vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, name: string) => ({ name }),
   doc: (_db: unknown, name: string, id: string) => ({ name, id }),
@@ -17,7 +17,7 @@ vi.mock('firebase/firestore', () => ({
     store.writes++;
     return { id };
   },
-  getDocs: async () => ({ docs: [...store.docs].map(([id, data]) => ({ id, data: () => structuredClone(data) })) }),
+  getDocsFromServer: async () => ({ docs: [...store.docs].map(([id, data]) => ({ id, data: () => structuredClone(data) })) }),
   runTransaction: async (_db: unknown, fn: (tx: unknown) => Promise<unknown>) =>
     fn({
       get: async (ref: { id: string }) => ({
@@ -92,12 +92,33 @@ describe('savePlayDocV3', () => {
 
   it('updates never send teamId, createdBy or provenance', async () => {
     const { id } = await savePlayDocV3(play(), 'coach1');
-    await savePlayDocV3({ ...play(), teamId: 'other', createdBy: 'mallory' }, 'coach1', { id, expectedRevision: 1 });
+    const writes = store.writes;
+    await expect(savePlayDocV3({ ...play(), teamId: 'other', createdBy: 'mallory' }, 'coach1', { id, expectedRevision: 1 }))
+      .rejects.toThrow('selected team');
     expect(store.docs.get(id)).toMatchObject({ teamId: 't1', createdBy: 'coach1' });
+    expect(store.writes).toBe(writes);
+    const input = { ...play(), createdBy: 'mallory', name: 'Updated play' };
+    await savePlayDocV3(input, 'coach1', { id, expectedRevision: 1 });
+    expect(store.docs.get(id)).toMatchObject({
+      teamId: 't1', createdBy: 'coach1', provenance: { origin: 'created' }, revision: 2, name: 'Updated play',
+    });
+  });
+
+  it('refuses another team even with the same creator and revision', async () => {
+    const { id } = await savePlayDocV3(play(), 'coach1');
+    const writes = store.writes;
+    await expect(savePlayDocV3({ ...play(), teamId: 't2' }, 'coach1', { id, expectedRevision: 1 })).rejects.toThrow('selected team');
+    await expect(savePlayDocV3(play(), 'coach2')).rejects.toThrow('Sign in');
+    await expect(savePlayDocV3(play(), 'coach1', { id: 'p/revisions/1', expectedRevision: 1 })).rejects.toThrow('Invalid play ID');
+    expect(store.writes).toBe(writes);
   });
 });
 
 describe('loadPlayDocsV3', () => {
+  it('ignores a mismatched team even if returned in a scoped query', async () => {
+    store.docs.set('wrong-team', { ...play(), teamId: 't2' });
+    await expect(loadPlayDocsV3('t1')).resolves.toEqual({ plays: [], skipped: 1 });
+  });
   it('reads v3 as is, migrates v2 in memory without writing, and skips v1', async () => {
     const { id } = await savePlayDocV3(play(), 'coach1');
     store.docs.set('v2doc', {

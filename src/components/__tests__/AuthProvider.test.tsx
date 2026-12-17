@@ -9,6 +9,7 @@ import {
   linkWithCredential,
   linkWithPopup,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithCredential,
   signInWithPopup,
   type User,
@@ -24,9 +25,12 @@ let emitAuthState: (user: Partial<User> | null) => void = () => {};
 function Probe() {
   const auth = useAuth();
   const { showSuccess } = useToast();
+  const [sent, setSent] = React.useState(false);
   const swallow = (p: Promise<void>) => p.catch(() => {});
   return (
     <div>
+      <button onClick={() => swallow(auth.sendPasswordReset('coach@example.test').then(() => setSent(true)))}>reset</button>
+      {sent && <p>Request completed</p>}
       <p>user: {auth.user ? auth.user.uid : 'none'}</p>
       <p>anonymous: {auth.user?.isAnonymous ? 'yes' : 'no'}</p>
       <button onClick={() => showSuccess('Private team update')}>notify</button>
@@ -166,4 +170,12 @@ describe('AuthProvider — after linking', () => {
     await userEvent.click(screen.getByText('signup'));
     expect(await screen.findByText('anonymous: no')).toBeInTheDocument();
   });
+});
+
+it('does not disclose an unknown account through password reset feedback', async () => {
+  vi.mocked(sendPasswordResetEmail).mockRejectedValueOnce({ code: 'auth/user-not-found' });
+  renderProbe();
+  await userEvent.click(screen.getByText('reset'));
+  expect(await screen.findByText('Request completed')).toBeInTheDocument();
+  expect(screen.queryByText(/password don.t match/i)).toBeNull();
 });

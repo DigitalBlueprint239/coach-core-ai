@@ -16,8 +16,8 @@ import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, orderBy
 let env: RulesTestEnvironment;
 
 type Db = ReturnType<ReturnType<RulesTestEnvironment['authenticatedContext']>['firestore']>;
-const alice = () => env.authenticatedContext('alice').firestore();
-const bob = () => env.authenticatedContext('bob').firestore();
+const alice = () => env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).firestore();
+const bob = () => env.authenticatedContext('bob', { coachApproved: true, email_verified: true }).firestore();
 const carol = () => env.authenticatedContext('carol').firestore();
 const anonymous = () => env.unauthenticatedContext().firestore();
 
@@ -183,15 +183,19 @@ describe('v4 plays and their revision history', () => {
     await assertFails(batch.commit());
   });
 
-  it('only the coach can read history; the coach can list it and remove old copies', async () => {
+  it('only the coach can read retained history by ID, and no client can list or remove recent copies', async () => {
     await assertSucceeds(getDoc(doc(alice(), 'plays/v4a/revisions/3')));
-    await assertSucceeds(getDocs(query(collection(alice(), 'plays/v4a/revisions'), where('teamId', '==', 't1'))));
+    const history = query(collection(alice(), 'plays/v4a/revisions'), where('teamId', '==', 't1'));
+    await assertSucceeds(getDoc(doc(alice(), 'plays/v4a/revisions/2')));
+    await assertFails(getDocs(query(history, limit(25))));
+    await assertFails(getDocs(history));
+    await assertFails(getDocs(query(history, limit(26))));
     await assertFails(getDoc(doc(bob(), 'plays/v4a/revisions/3')));
     await assertFails(getDoc(doc(carol(), 'plays/v4a/revisions/3')));
     await assertFails(getDoc(doc(anonymous(), 'plays/v4a/revisions/3')));
     await assertFails(getDocs(collection(alice(), 'plays/v4a/revisions')));
     await assertFails(deleteDoc(doc(bob(), 'plays/v4a/revisions/2')));
-    await assertSucceeds(deleteDoc(doc(alice(), 'plays/v4a/revisions/2')));
+    await assertFails(deleteDoc(doc(alice(), 'plays/v4a/revisions/2')));
   });
 
   it("another coach or a team member cannot save into someone else's team or play", async () => {
@@ -206,6 +210,7 @@ describe('v4 plays and their revision history', () => {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'plays/v4a/revisions/2'));
     batch.delete(doc(db, 'plays/v4a/revisions/3'));
+    batch.set(doc(db, 'retiredPlayIds/v4a'), { retired: true });
     batch.delete(doc(db, 'plays/v4a'));
     await assertSucceeds(batch.commit());
   });
@@ -264,7 +269,14 @@ describe('published play snapshots', () => {
 
   it('a snapshot outlives later edits and deletion of the play', async () => {
     await assertSucceeds(saveV4(alice(), 'v4a', playV4(4, { name: 'Changed later' })));
-    await assertSucceeds(deleteDoc(doc(alice(), 'plays/v4a')));
+    const db = alice();
+    await assertFails(deleteDoc(doc(db, 'plays/v4a')));
+    await assertSucceeds(writeBatch(db).set(doc(db, 'retiredPlayIds/v4a'), { retired: true })
+      .delete(doc(db, 'plays/v4a')).commit());
+    await assertFails(getDoc(doc(db, 'plays/v4a/revisions/2')));
+    await assertFails(getDoc(doc(db, 'retiredPlayIds/v4a')));
+    await assertFails(deleteDoc(doc(db, 'retiredPlayIds/v4a')));
+    await assertFails(saveV4(db, 'v4a', playV4(1)));
     await assertSucceeds(getDoc(doc(alice(), 'publishedPlays/v4a_r2')));
   });
 });
@@ -371,5 +383,85 @@ describe('a published snapshot must equal the complete stored revision', () => {
 
   it('refuses a snapshot envelope with unknown fields', async () => {
     await assertFails(setDoc(doc(alice(), 'publishedPlays/full_r5'), snapshot('full', faithful(fullPlay(5)), { audience: 'public' })));
+  });
+});
+
+describe('retained revisions and practice integrity', () => {
+  const pin = { schemaVersion: 4, playId: 'v4a', playName: 'Smash', revision: 2 };
+  const plan = { name: 'Install', teamId: 't1', createdBy: 'alice', focusPlay: pin };
+
+  it('binds a practice to the exact verified name, team and revision even when both teams are owned', async () => {
+    const db = alice();
+    await assertSucceeds(setDoc(doc(db, 'teams/second'), { ownerId: 'alice', memberIds: ['alice'], name: 'Second' }));
+    await assertFails(setDoc(doc(db, 'practicePlans/wrong'), { ...plan, teamId: 'second' }));
+    for (const change of [{ playName: 'Wrong' }, { revision: 1 }, { revision: 2.5 }, { revision: 4 },
+      { extra: true }, { schemaVersion: 3 }, { playId: 'v4a/extra' }, { playId: 'v4b' }]) {
+      await assertFails(setDoc(doc(db, 'practicePlans/wrong'), { ...plan, focusPlay: { ...pin, ...change } }));
+    }
+    const target = doc(db, 'practicePlans/linked');
+    await assertSucceeds(setDoc(target, plan));
+    await assertSucceeds(updateDoc(target, { name: 'Rehearse' }));
+    await assertFails(updateDoc(target, { 'focusPlay.revision': 3 }));
+    await assertFails(updateDoc(target, { teamId: 'second' }));
+    await assertFails(updateDoc(target, { id: 'spoofed' }));
+  });
+
+  it('rejects a new plan and simultaneous deletion of its play', async () => {
+    const db = alice();
+    await assertFails(writeBatch(db).set(doc(db,'practicePlans/race'), plan)
+      .set(doc(db, 'retiredPlayIds/v4a'), { retired: true })
+      .delete(doc(db,'plays/v4a')).commit());
+  });
+
+  it('denies orphan and mismatched revision reads even to a coach owning both teams', async () => {
+    const db = alice();
+    await env.withSecurityRulesDisabled(async ctx => {
+      const other = ctx.firestore();
+      await setDoc(doc(other,'teams/t3'), { ownerId: 'alice', memberIds: ['alice'] });
+      await setDoc(doc(other,'plays/v4a/revisions/1'), copyOf('v4a', playV4(1, { teamId: 't3' })));
+      await setDoc(doc(other,'plays/orphan/revisions/2'), copyOf('orphan', playV4(2)));
+    });
+    await assertFails(getDoc(doc(db, 'plays/v4a/revisions/1')));
+    await assertFails(getDoc(doc(db, 'plays/orphan/revisions/2')));
+    await assertFails(getDocs(query(collection(db,'plays/orphan/revisions'), where('teamId','==','t1'),limit(25))));
+    await assertFails(getDocs(query(collection(db,'plays/v4a/revisions'), where('teamId','==','t3'),limit(25))));
+  });
+
+  it('blocks a legacy copy outside the window even through a limited owner query', async () => {
+    const db = alice();
+    await env.withSecurityRulesDisabled(async ctx => {
+      const other = ctx.firestore();
+      await setDoc(doc(other, 'plays/old'), playV4(26));
+      for (const n of [1, 2, 26]) {
+        await setDoc(doc(other, 'plays/old/revisions/' + n), copyOf('old', playV4(n)));
+      }
+    });
+    await assertSucceeds(getDoc(doc(db, 'plays/old/revisions/2')));
+    await assertSucceeds(getDoc(doc(db, 'plays/old/revisions/26')));
+    await assertFails(getDoc(doc(db, 'plays/old/revisions/1')));
+    await assertFails(getDocs(query(collection(db, 'plays/old/revisions'), where('teamId', '==', 't1'), limit(1))));
+  });
+
+  it('permits only the exact retention boundary, then atomically removes a full window', async () => {
+    const db = alice();
+    await env.withSecurityRulesDisabled(async ctx => {
+      const other = ctx.firestore();
+      const seed = writeBatch(other).set(doc(other, 'plays/long'), playV4(25));
+      for (let n = 1; n <= 25; n++) seed.set(doc(other, 'plays/long/revisions/' + n), copyOf('long', playV4(n)));
+      await seed.commit();
+    });
+    const next = (expire: number) => writeBatch(db).set(doc(db, 'plays/long'), playV4(26))
+      .set(doc(db, 'plays/long/revisions/26'), copyOf('long', playV4(26)))
+      .delete(doc(db, 'plays/long/revisions/' + expire));
+    await assertFails(saveV4(db, 'long', playV4(26)));
+    await assertFails(next(2).commit());
+    await assertFails(next(1).set(doc(db,'practicePlans/expired'), {
+      ...plan, focusPlay: { ...pin, playId: 'long', revision: 1 },
+    }).commit());
+    await assertSucceeds(next(1).commit());
+    const remove = writeBatch(db);
+    for (let n = 2; n <= 26; n++) remove.delete(doc(db, 'plays/long/revisions/' + n));
+    remove.set(doc(db, 'retiredPlayIds/long'), { retired: true });
+    await assertSucceeds(remove.delete(doc(db,'plays/long')).commit());
   });
 });

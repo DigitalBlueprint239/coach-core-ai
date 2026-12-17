@@ -9,8 +9,8 @@ import {
 } from 'firebase/storage';
 
 let env: RulesTestEnvironment;
-const alice = () => env.authenticatedContext('alice').storage('gs://demo-coach-core.appspot.com');
-const bob = () => env.authenticatedContext('bob').storage('gs://demo-coach-core.appspot.com');
+const alice = () => env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).storage('gs://demo-coach-core.appspot.com');
+const bob = () => env.authenticatedContext('bob', { coachApproved: true, email_verified: true }).storage('gs://demo-coach-core.appspot.com');
 const carol = () => env.authenticatedContext('carol').storage('gs://demo-coach-core.appspot.com');
 const anonymous = () => env.unauthenticatedContext().storage('gs://demo-coach-core.appspot.com');
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -69,10 +69,10 @@ describe('Storage owner-scoped authorization', () => {
     it('cannot transfer an existing file to another team through parent ID reuse', async () => {
       const first = alice(), second = bob();
       await assertSucceeds(upload(first, file, 'image/png', 't1'));
-      await assertSucceeds(deleteDoc(doc(env.authenticatedContext('alice').firestore(), parent)));
+      await assertSucceeds(deleteDoc(doc(env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).firestore(), parent)));
       await assertFails(getMetadata(ref(first, file)));
-      await assertSucceeds(setDoc(doc(env.authenticatedContext('bob').firestore(), parent), {
-        teamId: 't2', createdBy: 'bob',
+      await assertSucceeds(setDoc(doc(env.authenticatedContext('bob', { coachApproved: true, email_verified: true }).firestore(), parent), {
+        teamId: 't2', createdBy: 'bob', name: 'Second team record',
       }));
       await assertFails(getMetadata(ref(second, file)));
       await assertFails(getBytes(ref(second, file)));
@@ -118,7 +118,7 @@ describe('Storage owner-scoped authorization', () => {
   });
 
   it('locks linked files on team archive and restores owner access without rewriting files', async () => {
-    const db = env.authenticatedContext('alice').firestore();
+    const db = env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).firestore();
     const files = ['teams/t1/documents/file.png', 'practice-plans/pp1/attachments/file.png', 'plays/p1/media/file.png'];
     const storage = alice();
     for (const path of files) await assertSucceeds(upload(storage, path, 'image/png', 't1'));
@@ -212,4 +212,19 @@ describe('Storage owner-scoped authorization', () => {
     await assertFails(upload(alice(), 'plays/unknown/media/nope.png', 'image/png', 't1'));
     await assertFails(upload(alice(), 'practice-plans/unknown/attachments/nope.pdf', 'application/pdf', 't1'));
   });
+});
+
+describe('owner approval follows the same token policy as Firestore', () => {
+  it.each([{}, { coachApproved: true, email_verified: false },
+    { coachApproved: false, email_verified: true }, { coachApproved: 'true', email_verified: true }])(
+    'denies an owner missing a verified approval (%j)', async claims => {
+      const limited = env.authenticatedContext('alice', claims).storage('gs://demo-coach-core.appspot.com');
+      for (const file of ['teams/t1/documents/proof.png', 'plays/p1/media/proof.png',
+        'practice-plans/pp1/attachments/proof.png']) {
+        await assertSucceeds(upload(alice(), file, 'image/png', 't1'));
+        await assertFails(getBytes(ref(limited, file)));
+        await assertFails(upload(limited, file, 'image/png', 't1'));
+        await assertFails(deleteObject(ref(limited, file)));
+      }
+    });
 });

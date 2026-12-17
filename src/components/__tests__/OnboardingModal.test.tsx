@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { OnboardingModal } from '../OnboardingModal';
@@ -36,6 +36,23 @@ describe('OnboardingModal', () => {
     const notYet = steps.find(s => s.title === 'Not available yet')!.text;
     for (const feature of [/AI advice/, /analytics/, /sharing plays/, /offline use/]) expect(notYet).toMatch(feature);
     expect(notYet).toMatch(/not built yet/);
+  });
+
+  it('explains who can create and manage a team, and restarts on a new visit', async () => {
+    const onClose = vi.fn();
+    const onComplete = vi.fn();
+    const {rerender} = render(<OnboardingModal open onClose={onClose} onComplete={onComplete} />);
+    expect(screen.getByRole('dialog', { name: 'Welcome to Coach Core AI' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const dialog = screen.getByRole('dialog', { name: 'Your team' });
+    expect(dialog).toHaveAccessibleDescription(/verify your email.*administrator for coach approval.*Only the team owner/);
+    expect(dialog).toHaveTextContent('Step 2 of 6');
+    fireEvent(dialog, new Event('cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+    rerender(<OnboardingModal open={false} onClose={onClose} />);
+    rerender(<OnboardingModal open onClose={onClose} />);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Step 1 of 6');
   });
 
   it('offers no demo mode and finishes by closing', async () => {

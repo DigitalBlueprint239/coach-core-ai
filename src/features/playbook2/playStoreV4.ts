@@ -9,7 +9,7 @@
 //   at the original.
 // - Publishing writes a separate create-only snapshot. The play document itself has no "published" switch.
 import {
-  collection, deleteDoc, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, startAfter, where,
+  collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, startAfter, where,
   type Transaction,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -64,7 +64,7 @@ export type SaveTarget =
 // A coach can own two teams. Passing Firestore rules on both is not enough to establish which one
 // the coach is editing. Reject stale or damaged draft pointers before exposing or replacing content.
 function checkId(id: string) {
-  if (typeof id !== 'string' || !id.trim() || id.includes('/') || id === '.' || id === '..') {
+  if (typeof id !== 'string' || !id.trim() || id.length > 1500 || id.includes('/') || id === '.' || id === '..') {
     throw new Error('Invalid playbook document id.');
   }
 }
@@ -75,9 +75,9 @@ function checkTeam(teamId: unknown, expectedTeamId: string) {
 }
 
 async function requireOwner(tx: Transaction, teamId: string, uid: string) {
-  const team = await tx.get(doc(db, 'teams', teamId));
-  if (!uid || !team.exists() || team.data().ownerId !== uid) {
-    throw Object.assign(new Error('Only the team owner can save a play.'), { code: 'permission-denied' });
+  const team = (await tx.get(doc(db, 'teams', teamId))).data();
+  if (!uid || team?.ownerId !== uid || (team.archived !== undefined && team.archived !== false)) {
+    throw Object.assign(new Error('Changes require the owner of an active team.'), { code: 'permission-denied' });
   }
 }
 
@@ -96,6 +96,17 @@ async function currentPlay(tx: Transaction, teamId: string, id: string, expected
   return result.value;
 }
 
+// Both a single pin and a history list must check the nested play against its enclosing record.
+function checkedRevision(raw: unknown, teamId: string, playId: string, revision: number): PlayDocV4 {
+  const record = raw as Partial<PlayRevisionRecord> | undefined;
+  if (!Number.isSafeInteger(revision) || revision < 1 || !record || record.teamId !== teamId ||
+      record.playId !== playId || record.revision !== revision ||
+      record.play?.teamId !== teamId || record.play.revision !== revision || validatePlayDocV4(record.play).length) {
+    throw Object.assign(new Error('Could not verify this play’s revision history.'), { code: 'invalid-revision' });
+  }
+  return record.play;
+}
+
 /** A direct immutable-copy lookup for practice. The caller may include it in a plan transaction.
  * Never substitute the current play if the requested revision has expired, disappeared or changed scope. */
 export async function loadPlayRevisionV4(
@@ -106,13 +117,7 @@ export async function loadPlayRevisionV4(
   if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Invalid play revision.');
   const ref = revisionRef(playId, revision);
   const snap = tx ? await tx.get(ref) : await getDocFromServer(ref);
-  const record = snap.data() as Partial<PlayRevisionRecord> | undefined;
-  if (!record || record.teamId !== teamId || record.playId !== playId || record.revision !== revision ||
-      record.play?.teamId !== teamId || record.play.revision !== revision || record.play.schemaVersion !== 4 ||
-      validatePlayDocV4(record.play).length) {
-    throw Object.assign(new Error('Could not verify this play’s revision history.'), { code: 'invalid-revision' });
-  }
-  return record.play;
+  return checkedRevision(snap.data(), teamId, playId, revision);
 }
 
 /** Saves a v4 play with its revision copy. Resolves to `{ id, revision }` of what was written. */
@@ -189,7 +194,7 @@ export async function loadPlayDocsV4(
   let skipped = 0;
   for (const d of page) {
     const r = readPlayDocumentV4(playFields(d.data()), d.id);
-    if (r.status === 'ok' && r.sourceSchemaVersion) plays.push({ ...r.value, id: d.id, sourceSchemaVersion: r.sourceSchemaVersion });
+    if (r.status === 'ok' && r.sourceSchemaVersion && r.value.teamId === teamId) plays.push({ ...r.value, id: d.id, sourceSchemaVersion: r.sourceSchemaVersion });
     else skipped++;
   }
   return { plays, skipped, nextCursor: snap.docs.length > PLAY_PAGE_SIZE ? page[page.length - 1].id : null };
@@ -211,14 +216,31 @@ export async function loadPlayDocV4(playId: string, expectedTeamId: string): Pro
 export async function loadPlayRevisions(teamId: string, playId: string): Promise<PlayRevisionRecord[]> {
   checkId(teamId);
   checkId(playId);
-  const snap = await getDocsFromServer(query(collection(db, 'plays', playId, 'revisions'), where('teamId', '==', teamId)));
-  return snap.docs.map(d => d.data() as PlayRevisionRecord).sort((a, b) => b.revision - a.revision);
+  // A collection query could expose expired legacy copies. Read only the deterministic
+  // window at the server head. If a concurrent prune removes a copy, fail closed.
+  const parent = await loadPlayDocV4(playId, teamId);
+  if (!parent || parent.sourceSchemaVersion !== 4 || !Number.isSafeInteger(parent.revision) || parent.revision < 1) {
+    throw new Error('Could not verify the saved play.');
+  }
+  const count = Math.min(parent.revision, REVISION_RETENTION);
+  return Promise.all(Array.from({ length: count }, async (_, offset) => {
+    const revision = parent.revision - offset;
+    const copy = await getDocFromServer(revisionRef(playId, revision));
+    if (!copy.exists() || copy.id !== String(revision)) {
+      throw Object.assign(new Error('Missing or unexpected revision id in play history.'), { code: 'invalid-revision' });
+    }
+    const record = copy.data() as PlayRevisionRecord;
+    checkedRevision(record, teamId, playId, revision);
+    return record;
+  }));
 }
 
 /** Delete only the revision the coach confirmed. A concurrent save retries the transaction and
  * fails the revision check. Published snapshots are separate records and are not touched. */
-export async function deletePlayV4(teamId: string, playId: string, expectedRevision: number): Promise<void> {
+export async function deletePlayV4(teamId: string, playId: string, expectedRevision: number, uid: string): Promise<void> {
+  checkId(teamId);
   await runTransaction(db, async tx => {
+    await requireOwner(tx, teamId, uid);
     await currentPlay(tx, teamId, playId, expectedRevision);
     // The retained window is deterministic. Read every copy inside the same transaction and
     // stop on a damaged history rather than risk deleting a record from another team.
@@ -226,6 +248,7 @@ export async function deletePlayV4(teamId: string, playId: string, expectedRevis
     const numbers = Array.from({ length: count }, (_, i) => expectedRevision - i);
     await Promise.all(numbers.map(revision => loadPlayRevisionV4(teamId, playId, revision, tx)));
     for (const revision of numbers) tx.delete(revisionRef(playId, revision));
+    tx.set(doc(db, 'retiredPlayIds', playId), { retired: true });
     tx.delete(playRef(playId));
   });
 }
@@ -234,11 +257,16 @@ export async function deletePlayV4(teamId: string, playId: string, expectedRevis
  * Publishes the revision the coach is looking at as an immutable snapshot. The snapshot id is derived from the play
  * id and revision, so the same revision cannot be published twice, and the security rules refuse any later change.
  */
-export async function publishPlayV4(playId: string, expectedRevision: number, uid: string): Promise<{ snapshotId: string }> {
+export async function publishPlayV4(teamId: string, playId: string, expectedRevision: number, uid: string): Promise<{ snapshotId: string }> {
+  checkId(teamId);
+  checkId(playId);
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new Error('Invalid play revision.');
   const snapshotId = publishedSnapshotId(playId, expectedRevision);
   await runTransaction(db, async tx => {
+    await requireOwner(tx, teamId, uid);
     const snap = await tx.get(playRef(playId));
     if (!snap.exists()) throw conflict(null);
+    checkTeam(snap.data().teamId, teamId);
     const r = readPlayDocumentV4(playFields(snap.data()));
     if (r.status !== 'ok' || r.sourceSchemaVersion !== 4) throw new Error('Only a saved v4 play can be published.');
     if (r.value.revision !== expectedRevision) throw conflict(r.value.revision);
@@ -251,12 +279,30 @@ export async function publishPlayV4(playId: string, expectedRevision: number, ui
   return { snapshotId };
 }
 
-export async function loadPublishedPlays(teamId: string): Promise<Array<PublishedPlayRecord & { id: string }>> {
-  const snap = await getDocsFromServer(query(collection(db, 'publishedPlays'), where('teamId', '==', teamId)));
-  return snap.docs.map(d => ({ ...(d.data() as PublishedPlayRecord), id: d.id }));
+function checkedSnapshot(raw: unknown, teamId: string, id: string): PublishedPlayRecord {
+  const record = raw as PublishedPlayRecord | undefined;
+  if (!record || record.schemaVersion !== 4 || record.kind !== 'published-play') throw new Error('Invalid published play.');
+  checkId(record.playId);
+  checkTeam(record.teamId, teamId);
+  if (id !== publishedSnapshotId(record.playId, record.revision)) throw new Error('Invalid snapshot id.');
+  checkedRevision(record, teamId, record.playId, record.revision);
+  return record;
 }
 
-/** Withdraws a published snapshot. A snapshot can be removed by the team's coach but never edited. */
-export async function unpublishPlayV4(snapshotId: string): Promise<void> {
-  await deleteDoc(doc(db, 'publishedPlays', snapshotId));
+export async function loadPublishedPlays(teamId: string): Promise<Array<PublishedPlayRecord & { id: string }>> {
+  checkId(teamId);
+  const snap = await getDocsFromServer(query(collection(db, 'publishedPlays'), where('teamId', '==', teamId)));
+  return snap.docs.map(d => ({ ...checkedSnapshot(d.data(), teamId, d.id), id: d.id }));
+}
+
+/** Validate the independent snapshot, even after its source play has been deleted. */
+export async function unpublishPlayV4(teamId: string, snapshotId: string, uid: string): Promise<void> {
+  checkId(teamId);
+  checkId(snapshotId);
+  const ref = doc(db, 'publishedPlays', snapshotId);
+  await runTransaction(db, async tx => {
+    await requireOwner(tx, teamId, uid);
+    checkedSnapshot((await tx.get(ref)).data(), teamId, snapshotId);
+    tx.delete(ref);
+  });
 }

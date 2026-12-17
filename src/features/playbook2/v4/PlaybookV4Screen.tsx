@@ -15,7 +15,10 @@ import {
 } from '../../../football-core';
 import type { BlockRule, CoverageId, PlayDocV4, PlayerId, ProtectionRule, RouteId } from '../../../football-core';
 import { isLineman, pathD, sx, sy } from '../field/geometry';
-import { deletePlayV4, isPlayConflict, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4, type ListedPlayDocV4 } from '../playStoreV4';
+import {
+  REVISION_RETENTION, deletePlayV4, isPlayConflict, loadPlayDocV4, loadPlayDocsV4, loadPlayRevisionV4, savePlayDocV4,
+  type ListedPlayDocV4,
+} from '../playStoreV4';
 import { editorReducerV4, initEditorV4, type EditorSource } from './editorReducerV4';
 import { FieldSheetV4 } from './FieldSheetV4';
 import { PlaybackBar } from './PlaybackBar';
@@ -66,8 +69,8 @@ const PlaybookV4Screen: React.FC<WorkspaceProps> = ({ onPlanPractice, volatileDr
       </div>
     );
   }
-  if (!currentTeam && loading) return <p role="status">Checking team access…</p>;
-  if (!currentTeam && error) return <p role="alert">Couldn’t verify team access. Reconnect and reload to try again.</p>;
+  if (loading) return <p role="status">Checking team access…</p>;
+  if (error) return <p role="alert">Couldn’t verify team access. Reconnect and reload to try again.</p>;
   if (!currentTeam) {
     return (
       <div className="pb2 pb4 pb2-empty">
@@ -76,6 +79,7 @@ const PlaybookV4Screen: React.FC<WorkspaceProps> = ({ onPlanPractice, volatileDr
       </div>
     );
   }
+  if (currentTeam.archived) return <p role="alert">Restore this team before opening its playbook.</p>;
   if (currentTeam.ownerId !== user.uid) {
     return <p role="alert">Only the team owner can open this playbook. Choose another team in Teams.</p>;
   }
@@ -101,8 +105,9 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
   const [rehearse, setRehearse] = useState(false);
   const [busy, setBusy] = useState<'save' | 'delete' | 'load' | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
-  const [discarding, setDiscarding] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState<Recovery | null>(null);
   const [showRecovery, setShowRecovery] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState<number | null>(null);
   const operation = useRef(0);
   const listRequest = useRef(0);
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -184,6 +189,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
     recovery.refresh();
     setDiscarding(null);
     setShowRecovery(false);
+    setHistoryRevision(null);
     setConflict(null);
     setBanner(null);
     setConfirmDelete(null);
@@ -240,6 +246,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
       : { expectedTeamId: teamId };
     const request = ++operation.current;
     setBusy('save');
+    setHistoryRevision(null);
     setBanner(null);
     try {
       const result = await savePlayDocV4(sent, uid, target);
@@ -293,13 +300,40 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
     setBanner({ kind: 'ok', text: 'This is a copy. Rename it and save.' });
   };
 
+  // Read only the requested immutable copy. A successful recovery always starts a new play.
+  const openEarlierVersion = async () => {
+    if (source.kind !== 'stored' || dirty || busy || !historyRevision || historyRevision >= source.revision ||
+        historyRevision <= source.revision - REVISION_RETENTION) return;
+    const request = ++operation.current;
+    setBusy('load');
+    setBanner(null);
+    try {
+      const saved = await loadPlayRevisionV4(teamId, source.id, historyRevision);
+      if (request !== operation.current) return;
+      if (latest.current !== draft) {
+        setBanner({ kind: 'error', text: 'You edited this play while the earlier version loaded. Your edits are still open.' });
+        return;
+      }
+      const suffix = ` (rev ${historyRevision} copy)`;
+      const copy = duplicatePlayDocV4(saved, source.id, saved.name.slice(0, 120 - suffix.length) + suffix);
+      open(copy, { kind: 'new' }, true);
+      setBanner({ kind: 'ok', text: `Opened a copy of revision ${historyRevision}. Save it as a new play. Existing practice links stay unchanged.` });
+    } catch {
+      if (request === operation.current) {
+        setBanner({ kind: 'error', text: `Couldn’t verify revision ${historyRevision}. It may have expired. Check access and reconnect to try again.` });
+      }
+    } finally {
+      if (request === operation.current) setBusy(null);
+    }
+  };
+
   const removePlay = async (id: string, revision: number) => {
     if (busy || (view === 'editor' && !canLeave())) return;
     const request = ++operation.current;
     setBusy('delete');
     setConfirmDelete(null);
     try {
-      await deletePlayV4(teamId, id, revision);
+      await deletePlayV4(teamId, id, revision, uid);
       if (request !== operation.current) return;
       setPlays(list => list.filter(p => p.id !== id));
       if (view === 'editor' && source.kind === 'stored' && source.id === id && latest.current === draft) {
@@ -355,7 +389,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
                 <small>{item.source.kind === 'stored' ? `Based on revision ${item.source.revision}` : 'New play'}
                   {item.updatedAt > 0 && ` · ${new Date(item.updatedAt).toLocaleString()}`}</small>
               </div>
-              {discarding === item.key ? (
+              {discarding?.key === item.key && discarding.raw === item.raw ? (
                 <div className="pb4-inline" role="alertdialog" aria-label="Discard local draft">
                   <span>Remove this draft from this browser?</span>
                   <button type="button" className="pb2-btn" onClick={() => setDiscarding(null)}>Keep draft</button>
@@ -364,7 +398,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
               ) : (
                 <div className="pb4-inline">
                   <button type="button" className="pb2-btn" onClick={() => open(item.play, item.source, true, item)}>Restore</button>
-                  <button type="button" className="pb2-btn pb2-quiet" onClick={() => setDiscarding(item.key)}>Discard</button>
+                  <button type="button" className="pb2-btn pb2-quiet" onClick={() => setDiscarding(item)}>Discard</button>
                 </div>
               )}
             </section>
@@ -506,6 +540,13 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
       <div className="pb4-context">
         <strong>{teamName}</strong>
         <span>{source.kind === 'stored' ? `Revision ${source.revision}` : 'New play'}</span>
+        {source.kind === 'stored' && source.revision > 1 && !dirty && !conflict && !confirmDelete && (
+          <button type="button" className="pb2-btn pb2-quiet" disabled={!!busy}
+            aria-expanded={historyRevision !== null} aria-controls={historyRevision === null ? undefined : `${ids}-history`}
+            onClick={() => setHistoryRevision(historyRevision === null ? source.revision - 1 : null)}>
+            Earlier versions
+          </button>
+        )}
         <span>{time === null ? 'Editing' : '2D playback'}</span>
         <span className="pb4-spacer" />
         <FootballLibrary play={play} trends={trends} />
@@ -515,6 +556,23 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
             source.kind === 'stored' ? 'Saved to team' : 'Converted preview'}
         </span>
       </div>
+      {source.kind === 'stored' && historyRevision !== null && !dirty && !conflict && !confirmDelete && (
+        <section className="pb4-recovery" aria-label="Earlier versions" id={`${ids}-history`}>
+          <p>Open an earlier version as a separate play. Your current play and practice links stay unchanged.</p>
+          <div className="pb4-draft">
+            <label className="pb4-inline">Saved revision
+              <select className="pb2-select" disabled={!!busy} value={historyRevision}
+                onChange={event => setHistoryRevision(Number(event.target.value))}>
+                {Array.from({ length: Math.min(source.revision, REVISION_RETENTION) - 1 }, (_, i) => source.revision - 1 - i)
+                  .map(rev => <option key={rev} value={rev}>Revision {rev}</option>)}
+              </select>
+            </label>
+            <button type="button" className="pb2-btn" disabled={!!busy} onClick={() => void openEarlierVersion()}>
+              {busy === 'load' ? 'Checking saved version…' : 'Open as new draft'}
+            </button>
+          </div>
+        </section>
+      )}
       <header className="pb4-toolbar">
         <button type="button" className="pb2-btn pb2-quiet pb4-back" onClick={backToLibrary}><ArrowLeft size={17} aria-hidden="true" />All plays</button>
         <div className="pb4-row pb4-name">

@@ -8,12 +8,16 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null &&
+        request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'anonymous';
     }
 
     function ownsTeam(teamId) {
       let team = firestore.get(/databases/(default)/documents/teams/$(teamId)).data;
-      return signedIn() && team.ownerId == request.auth.uid && team.get('archived', false) == false;
+      return signedIn() && request.auth.token.get('coachApproved', false) == true &&
+        request.auth.token.get('email_verified', false) == true &&
+        teamId is string && teamId.size() > 0 && !teamId.matches('.*[/].*') &&
+        team.ownerId == request.auth.uid && team.get('archived', false) == false;
     }
 
     // A deleted parent ID can be reused. Bind each object to its original team

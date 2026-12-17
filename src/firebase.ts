@@ -17,8 +17,9 @@ const firebaseConfig = {
 };
 
 // Check the effective options before any SDK starts, including the local emulator build.
-checkFirebaseSetup(firebaseConfig);
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+const existing = getApps().some(app => app.name === '[DEFAULT]') ? getApp() : undefined;
+checkFirebaseSetup(firebaseConfig, import.meta.env.REACT_APP_DEPLOY_ENV, existing?.options);
+const app = existing ?? initializeApp(firebaseConfig);
 
 // Initialize Firebase services
 const auth: Auth = getAuth(app);

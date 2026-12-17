@@ -9,7 +9,6 @@ import { TeamProvider } from './contexts/TeamContext';
 import { MigrationBanner } from './components/MigrationBanner';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PWAInstallPrompt, registerServiceWorker } from './components/PWAInstallPrompt';
-import { setUpPushAfterOnboarding } from './services/push-notifications';
 const SmartPlaybook = React.lazy(() => import('./components/SmartPlaybook/SmartPlaybook'));
 
 const FirebaseTest = React.lazy(() => import('./components/FirebaseTest'));
@@ -17,29 +16,19 @@ const FirebaseTest = React.lazy(() => import('./components/FirebaseTest'));
 const App: React.FC = () => {
   const [currentView] = useState<'dashboard' | 'playbook' | 'test'>('dashboard');
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [onboardingComplete, setOnboardingComplete] = useState(false);
 
   useEffect(() => {
     // Register service worker for PWA
     registerServiceWorker();
-    // Show onboarding for new users (or if not completed)
-    const onboardingDone = localStorage.getItem('onboardingComplete');
-    if (!onboardingDone) {
-      setShowOnboarding(true);
-    }
+    // A generic pre-sign-in tour. No permissions or team data are associated with this preference.
+    try { setShowOnboarding(localStorage.getItem('onboardingComplete') !== 'true'); }
+    catch { setShowOnboarding(true); }
   }, []);
-
-  useEffect(() => {
-    if (onboardingComplete) {
-      // Ask for push permission after onboarding, only if push can actually work (VAPID key + worker).
-      void setUpPushAfterOnboarding();
-    }
-  }, [onboardingComplete]);
 
   const handleOnboardingClose = () => {
     setShowOnboarding(false);
-    setOnboardingComplete(true);
-    localStorage.setItem('onboardingComplete', 'true');
+    try { localStorage.setItem('onboardingComplete', 'true'); }
+    catch { /* Dismissing the tour must still work when storage is unavailable. */ }
   };
 
   const renderContent = () => {

@@ -9,6 +9,21 @@ import { isPlaybookV4Enabled } from '../playbook2/flags';
 
 const PinnedPlay = React.lazy(() => import('./PinnedPlay'));
 
+const LABEL_LIMIT = 100;
+const NOTES_LIMIT = 10_000;
+
+// maxLength only limits typed input. Fit generated labels to the same field limit
+// without splitting a Unicode pair or altering the name stored in the play reference.
+function suggestedLabel(text: string) {
+  if (text.length <= LABEL_LIMIT) return text;
+  let prefix = '';
+  for (const character of text) {
+    if (prefix.length + character.length >= LABEL_LIMIT) break;
+    prefix += character;
+  }
+  return prefix.trimEnd() + '…';
+}
+
 const GOALS = [
   { label: 'Game Prep', value: 'game_prep' },
   { label: 'Red Zone Offense', value: 'red_zone_offense' },
@@ -43,10 +58,10 @@ const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & Pract
   const ai = useAI();
   const { plans, loading: plansLoading, listError, retry, createPlan } = usePracticePlans(teamId);
   const fieldId = useId();
-  const [name, setName] = useState(focusPlay ? `Practice: ${focusPlay.playName}` : 'New practice plan');
+  const [name, setName] = useState(() => focusPlay ? suggestedLabel(`Practice: ${focusPlay.playName}`) : 'New practice plan');
   const [date, setDate] = useState(dateToday);
   const [duration, setDuration] = useState(90);
-  const [periodName, setPeriodName] = useState(focusPlay ? `Rehearse ${focusPlay.playName}` : 'Team teaching period');
+  const [periodName, setPeriodName] = useState(() => focusPlay ? suggestedLabel(`Rehearse ${focusPlay.playName}`) : 'Team teaching period');
   const [notes, setNotes] = useState('');
   const [goals, setGoals] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -61,6 +76,7 @@ const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & Pract
     prev.includes(goal) ? prev.filter(x => x !== goal) : [...prev, goal],
   );
   const valid = name.trim() !== '' && periodName.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && name.length <= LABEL_LIMIT && periodName.length <= LABEL_LIMIT && notes.length <= NOTES_LIMIT
     && Number.isInteger(duration) && duration >= 30 && duration <= 180 && goals.length > 0;
 
   const saveManual = async () => {
@@ -131,7 +147,7 @@ const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & Pract
       <div className="grid gap-3">
         <label htmlFor={`${fieldId}-name`} className="grid gap-1">
           Practice name
-          <input id={`${fieldId}-name`} className="border rounded p-2" maxLength={100} value={name}
+          <input id={`${fieldId}-name`} className="border rounded p-2" maxLength={LABEL_LIMIT} value={name}
             onChange={e => setName(e.target.value)} />
         </label>
         <label htmlFor={`${fieldId}-date`} className="grid gap-1">
@@ -146,7 +162,7 @@ const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & Pract
         </label>
         <label htmlFor={`${fieldId}-period`} className="grid gap-1">
           First practice period
-          <input id={`${fieldId}-period`} className="border rounded p-2" maxLength={100}
+          <input id={`${fieldId}-period`} className="border rounded p-2" maxLength={LABEL_LIMIT}
             value={periodName} onChange={e => setPeriodName(e.target.value)} />
         </label>
         <div role="group" aria-label="Practice goals" className="flex flex-wrap gap-2">
@@ -161,8 +177,12 @@ const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & Pract
         <label htmlFor={`${fieldId}-notes`} className="grid gap-1">
           Coaching notes
           <textarea id={`${fieldId}-notes`} className="border rounded p-2" rows={3}
+            maxLength={NOTES_LIMIT} aria-describedby={`${fieldId}-notes-limit`}
             value={notes} onChange={e => setNotes(e.target.value)} />
         </label>
+        <p id={`${fieldId}-notes-limit`} className="text-sm text-gray-600">
+          {notes.length} of {NOTES_LIMIT} characters
+        </p>
         <button type="button" className="bg-blue-700 text-white rounded p-3 font-semibold"
           disabled={!valid || saving} onClick={() => void saveManual()}>
           {saving ? 'Saving…' : 'Save practice plan'}

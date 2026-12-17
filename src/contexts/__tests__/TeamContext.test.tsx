@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider, useTeam } from '../TeamContext';
 
 const auth = vi.hoisted(() => ({ currentUser: null as { uid: string } | null }));
+const access = vi.hoisted(() => ({ state: 'owner-eligible' }));
+vi.mock('../useCoachApproval', () => ({ useCoachApproval: () => access.state }));
+vi.mock('../../components/AuthProvider', () => ({ useAuth: () => ({ user: auth.currentUser }) }));
 const db = vi.hoisted(() => ({
   onSnapshot: vi.fn(), where: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), updateDoc: vi.fn(),
   deleteDoc: vi.fn(), writeBatch: vi.fn(), arrayRemove: vi.fn(), addDoc: vi.fn(), collection: vi.fn(), query: vi.fn(), doc: vi.fn(), serverTimestamp: vi.fn(),
@@ -41,6 +44,7 @@ const mount = () => renderHook(useTeam, { wrapper: TeamProvider });
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  access.state = 'owner-eligible';
   auth.currentUser = { uid: 'coach' };
   db.doc.mockImplementation((...parts) => parts);
   db.onSnapshot.mockImplementation(() => vi.fn());
@@ -241,4 +245,53 @@ describe('team access and selection', () => {
     });
     expect(db.updateDoc).not.toHaveBeenCalled();
   });
+});
+
+it('drops owned data and its listeners when a refreshed token no longer authorizes coaching', () => {
+  const { result, rerender } = mount();
+  const stream = listener();
+  stream.emit([entry('home')]);
+  expect(result.current.currentTeam?.id).toBe('home');
+  access.state = 'member-only';
+  rerender();
+  expect(db.onSnapshot.mock.results[0].value).toHaveBeenCalled();
+  expect(db.onSnapshot).toHaveBeenCalledTimes(3);
+  stream.emit([entry('late')]);
+  expect(result.current.userTeams).toEqual([]);
+  act(() => db.onSnapshot.mock.calls[2][2]({ docs: [], metadata: { fromCache: false } }));
+  expect(result.current.currentTeam).toBeNull();
+  expect(result.current.loading).toBe(false);
+});
+
+it('does not listen to private collections for an anonymous session', () => {
+  auth.currentUser = Object.assign({ uid: 'coach' }, { isAnonymous: true });
+  const { result } = mount();
+  expect(result.current.userTeams).toEqual([]);
+  expect(db.onSnapshot).not.toHaveBeenCalled();
+});
+
+it('removes a confirmed member projection on disconnect until the server confirms it again', () => {
+  access.state = 'member-only';
+  const { result } = mount();
+  const emit = (docs: ReturnType<typeof entry>[], fromCache: boolean) =>
+    act(() => db.onSnapshot.mock.calls[0][2]({ docs, metadata: { fromCache } }));
+  const row = entry('projected', { ownerId: 'other' });
+  emit([row], false);
+  expect(result.current.currentTeam?.id).toBe('projected');
+  emit([row], true);
+  expect(result.current.userTeams).toEqual([]);
+  expect(result.current.currentTeam).toBeNull();
+  emit([], false);
+  expect(result.current.userTeams).toEqual([]);
+});
+
+it('preserves only previously confirmed owner state for a local draft while offline', () => {
+  const { result } = mount();
+  const stream = listener();
+  stream.emit([entry('owned')]);
+  stream.emit([entry('wrong')], true);
+  stream.members([], true);
+  expect(result.current.userTeams.map(t => t.id)).toEqual(['owned']);
+  stream.fail();
+  expect(result.current.userTeams).toEqual([]);
 });

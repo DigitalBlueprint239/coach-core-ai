@@ -129,6 +129,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       try {
         await sendPasswordResetEmail(auth, email);
       } catch (error) {
+        // The same neutral confirmation as a successful request, even on older projects.
+        if (authErrorCode(error) === 'auth/user-not-found') return;
         reportAndRethrow(error);
       }
     },

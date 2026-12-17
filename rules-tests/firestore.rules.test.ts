@@ -29,7 +29,7 @@ import {
 let env: RulesTestEnvironment;
 
 const alice = () => env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).firestore();
-const bob = () => env.authenticatedContext('bob').firestore();
+const bob = () => env.authenticatedContext('bob', { coachApproved: true, email_verified: true }).firestore();
 const carol = () => env.authenticatedContext('carol').firestore(); // a listed member of t1, not its owner
 const anonymous = () => env.unauthenticatedContext().firestore();
 const admin = (verified: boolean) =>
@@ -83,6 +83,7 @@ describe('teams', () => {
   it('the owner can read and update but must archive instead of orphaning records', async () => {
     const history = ['plays/p1/revisions/1', 'publishedPlays/p1_r1'];
     await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'plays/p1'), { schemaVersion: 4, revision: 1 });
       for (const path of history) {
         await setDoc(doc(context.firestore(), path), { teamId: 't1', playId: 'p1', revision: 1 });
       }
@@ -458,5 +459,48 @@ describe('v3 play revisions', () => {
 
   it('older plays without a schema version keep their existing rules', async () => {
     await assertSucceeds(updateDoc(doc(alice(), 'plays/p1'), { name: 'renamed again' }));
+  });
+});
+
+describe('verified ownership and bounded team edits', () => {
+  it.each([{}, { email_verified: false, coachApproved: true }, { email_verified: true },
+    { email_verified: true, coachApproved: false }, { email_verified: true, coachApproved: 'true' }])(
+    'a token without both current approvals cannot read or mutate an existing private team (%j)', async claims => {
+      const db = env.authenticatedContext('alice', claims).firestore();
+      await assertFails(getDocs(query(collection(db, 'teams'), where('ownerId','==','alice'))));
+      for (const path of ['teams/t1','plays/p1','practicePlans/pp1']) {
+        await assertFails(getDoc(doc(db, path)));
+        await assertFails(updateDoc(doc(db, path), { name: 'No change' }));
+      }
+      await assertFails(deleteDoc(doc(db, 'plays/p1')));
+      await assertFails(deleteDoc(doc(db, 'practicePlans/pp1')));
+    });
+
+  it('prevents profile promotion, invalid settings and identity drift in team edits', async () => {
+    const db = alice(), team = doc(db, 'teams/t1');
+    const settings = { level: 'youth', terminology: { H: 'Fox' }, formations: [] };
+    await assertSucceeds(updateDoc(team, { playbook: settings }));
+    for (const invalid of [{ level: 'college' }, { terminology: [] }, { formations: {} },
+      { formations: Array(257).fill('x') }, { ownerId: 'alice' }]) {
+      await assertFails(updateDoc(team, { playbook: { ...settings, ...invalid } }));
+    }
+    for (const invalid of [{ code: 'NOTVALID' }, { updatedAt: new Date(1) },
+      { name: '   ' }, { name: 123 }, { name: 'x'.repeat(121) }, { coachApproved: true }, { admin: false }]) {
+      await assertFails(updateDoc(team, invalid));
+    }
+    await assertSucceeds(updateDoc(team, { archived: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(team, { playbook: { ...settings, level: 'jv' } }));
+    await assertFails(updateDoc(team, { archived: false, playbook: { ...settings, level: 'jv' } }));
+    await assertSucceeds(updateDoc(team, { archived: false, updatedAt: serverTimestamp() }));
+    expect((await getDoc(team)).data()?.playbook).toEqual(settings);
+  });
+
+  it('validates new team codes and timestamps without granting self-approval', async () => {
+    const db = alice();
+    const base = { ownerId: 'alice', memberIds: ['alice'], name: 'Test' };
+    for (const invalid of [{ code: 'short' }, { code: 7 }, { name: ' ' }, { createdAt: new Date(1) },
+      { memberIds: ['alice', 'other'] }, { updatedAt: new Date(1) }]) {
+      await assertFails(setDoc(doc(db, 'teams/t3'), { ...base, ...invalid }));
+    }
   });
 });

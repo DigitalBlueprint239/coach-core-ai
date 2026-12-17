@@ -8,8 +8,8 @@
 //   original is never rewritten.
 // - Never sends teamId/createdBy changes on update (the security rules deny them); firestore.rules additionally enforce
 //   revision + 1 for v3 documents.
-import { addDoc, collection, doc, getDocs, query, runTransaction, where } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { addDoc, collection, doc, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
+import { auth, db } from '../../firebase';
 import { readPlayDocument, validatePlayDocV3, type PlayDocV3 } from '../../football-core';
 
 export type PlayConflict = { kind: 'conflict'; message: string; storedRevision: number | null };
@@ -37,25 +37,33 @@ function editable(d: PlayDocV3) {
 
 export type SaveTarget = { id: string; expectedRevision: number } | { id?: undefined };
 
+function requireSession(uid: string) {
+  if (!uid || auth.currentUser?.uid !== uid || auth.currentUser.isAnonymous) throw new Error('Sign in again before saving.');
+}
+
 /** Saves a v3 play. Resolves to `{ id, revision }` of what was written. */
 export async function savePlayDocV3(play: PlayDocV3, uid: string, target: SaveTarget = {}): Promise<{ id: string; revision: number }> {
+  requireSession(uid);
   const problems = validatePlayDocV3(play);
   if (problems.length) throw new Error(`Refusing to save a malformed play: ${problems.join(' ')}`);
 
-  if (!target.id) {
+  if (target.id === undefined) {
     const created: PlayDocV3 = { ...structuredClone(play), revision: 1, createdBy: uid };
     const ref = await addDoc(collection(db, 'plays'), { ...created, updatedAt: new Date() });
     return { id: ref.id, revision: 1 };
   }
 
+  if (!target.id || target.id.includes('/') || target.id === '.' || target.id === '..') throw new Error('Invalid play ID.');
   const ref = doc(db, 'plays', target.id);
   return runTransaction(db, async tx => {
     const snap = await tx.get(ref);
+    requireSession(uid);
     if (!snap.exists()) throw conflict(null);
-    const stored = snap.data() as { schemaVersion?: unknown; revision?: unknown };
+    const stored = snap.data() as { teamId?: unknown; schemaVersion?: unknown; revision?: unknown };
     if (stored.schemaVersion !== 3) {
       throw new Error('Refusing to overwrite a non-v3 play; save it as a new v3 play instead.');
     }
+    if (stored.teamId !== play.teamId) throw new Error('This play does not belong to the selected team.');
     const storedRevision = typeof stored.revision === 'number' ? stored.revision : null;
     if (storedRevision !== target.expectedRevision) throw conflict(storedRevision);
     const revision = target.expectedRevision + 1;
@@ -71,13 +79,13 @@ export type ListedPlayDocV3 = PlayDocV3 & { id: string; sourceSchemaVersion: 2 |
 /** Loads compatible plays, marking the source schema version so UI writes cannot overwrite legacy v2. */
 export async function loadPlayDocsV3(teamId: string): Promise<{ plays: ListedPlayDocV3[]; skipped: number }> {
   if (!teamId) throw new Error('Select a team to open its playbook.');
-  const snap = await getDocs(query(collection(db, 'plays'), where('teamId', '==', teamId)));
+  const snap = await getDocsFromServer(query(collection(db, 'plays'), where('teamId', '==', teamId)));
   const plays: ListedPlayDocV3[] = [];
   let skipped = 0;
   for (const d of snap.docs) {
     const raw: unknown = d.data();
     const r = readPlayDocument(raw, d.id);
-    if (r.status === 'ok') {
+    if (r.status === 'ok' && r.value.teamId === teamId) {
       const version = typeof raw === 'object' && raw !== null && 'schemaVersion' in raw
         ? (raw as { schemaVersion: unknown }).schemaVersion : null;
       if (version === 2 || version === 3) {

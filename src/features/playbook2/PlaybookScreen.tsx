@@ -102,7 +102,10 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
   const reducedMotion = useReducedMotion();
 
   const [settings, setSettings] = useState<TeamPlaybookSettings>(DEFAULT_SETTINGS);
-  // Settings are written whole (teams/{id}.playbook), so nothing may write them before the stored ones load.
+  // This queue belongs to one mounted (owner, team) workspace only.
+  const confirmed = useRef(DEFAULT_SETTINGS);
+  const pending = useRef(Promise.resolve());
+  const [writingSettings, setWritingSettings] = useState(false);
   const [settingsState, setSettingsState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [plays, setPlays] = useState<PlayV2[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -124,7 +127,9 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
   const parked = useRef<{ play: PlayV2; dirty: boolean } | null>(null);
 
   // Old team-only drafts have no authenticated owner. Leave the originals untouched.
-  const { restorable, discard, clear, offer } = useAutosave(`pb2:owner-draft:${encodeURIComponent(uid)}:${encodeURIComponent(teamId)}`, editor.play, editor.dirty);
+  const { restorable: draft, discard, clear, offer } = useAutosave(`pb2:owner-draft:${encodeURIComponent(uid)}:${encodeURIComponent(teamId)}`, editor.play, editor.dirty);
+  // Browser storage is untrusted, even when its key has the right scope.
+  const restorable = draft?.teamId === teamId && (draft.createdBy === undefined || draft.createdBy === uid) ? draft : null;
   const { play, problems, dirty } = editor;
   const runSide = insideZoneSide(play.tags);
   const currentPlay = useRef(play);
@@ -141,9 +146,10 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
 
   useEffect(() => {
     let live = true;
-    loadTeamSettings(teamId)
+    loadTeamSettings(teamId, uid)
       .then(s => {
         if (!live) return;
+        confirmed.current = s;
         setSettings(s);
         setSettingsState('ready');
       })
@@ -156,7 +162,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
     return () => {
       live = false;
     };
-  }, [teamId, refreshPlays]);
+  }, [teamId, uid, refreshPlays]);
 
   const formations = useMemo(() => [...settings.formations, ...LIBRARY.formations], [settings.formations]);
 
@@ -204,6 +210,10 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
 
   const save = async () => {
     setNotice(null);
+    if (play.teamId !== teamId) {
+      setNotice({ kind: 'error', text: 'This play belongs to another team. Open it from that team to save.' });
+      return;
+    }
     if (mode === 'formation' && settingsState !== 'ready') {
       setNotice({ kind: 'error', text: SETTINGS_BLOCKED });
       return;
@@ -218,10 +228,15 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
           ...settings,
           formations: exists ? settings.formations.map(f => (f.id === formation.id ? formation : f)) : [...settings.formations, formation],
         };
-        await saveTeamSettings(teamId, next);
-        setSettings(next);
+        const merged = await saveTeamSettings(teamId, next, settings, uid);
+        confirmed.current = merged;
+        setSettings(merged);
+        if (currentPlay.current !== sent) {
+          setNotice({ kind: 'ok', text: 'Saved the previous formation. Newer changes are still unsaved.' });
+          return;
+        }
         dispatch({ type: 'saved', id: formation.id, play: sent });
-        if (currentPlay.current === sent) clear();
+        clear();
         const back = parked.current;
         parked.current = null;
         if (back) openPlay(back.play, 'play', back.dirty);
@@ -290,7 +305,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
     } },
     { label: 'New formation', run: () => setNewFormationOpen(true) },
     { label: 'Library', run: () => setView('library') },
-    { label: 'Terminology', run: () => setView('terminology'), disabled: settingsState !== 'ready' },
+    { label: 'Terminology', run: () => setView('terminology'), disabled: saving || settingsState !== 'ready' },
     { label: 'Rename', run: () => setRenaming(true) },
     { label: 'Flip', run: () => dispatch({ type: 'flip' }) },
     { label: 'Undo', run: undo, disabled: editor.past.length === 0 },
@@ -312,19 +327,33 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
     />
   );
 
-  const saveSettings = async (next: TeamPlaybookSettings) => {
+  const saveSettings = (next: TeamPlaybookSettings) => {
     if (settingsState !== 'ready') {
       setNotice({ kind: 'error', text: SETTINGS_BLOCKED });
       return;
     }
-    const previous = settings;
+    // Each blur submits only the change since the last visible state. Keep edits
+    // ordered, even if an earlier transaction retries after the coach types again.
     setSettings(next);
-    try {
-      await saveTeamSettings(teamId, next);
-    } catch (e) {
-      setSettings(previous);
-      setNotice({ kind: 'error', text: isStoreError(e) ? e.message : "Couldn't save your settings." });
-    }
+    if (!writingSettings) setNotice(null);
+    setWritingSettings(true);
+    const operation = pending.current.then(async () => {
+      try {
+        confirmed.current = await saveTeamSettings(teamId, next, settings, uid);
+        if (pending.current === operation) {
+          setNotice(n => n?.kind === 'error' ? n : { kind: 'ok', text: 'Team settings saved.' });
+        }
+      } catch (e) {
+        if (isStoreError(e) && e.kind === 'conflict') confirmed.current = e.current;
+        setNotice({ kind: 'error', text: isStoreError(e) ? e.message : "Couldn't save your settings." });
+      } finally {
+        if (pending.current === operation) {
+          setSettings(confirmed.current);
+          setWritingSettings(false);
+        }
+      }
+    });
+    pending.current = operation;
   };
 
   return (
@@ -422,7 +451,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
             </button>
           )}
           <div className="pb2-save">
-            <button type="button" className="pb2-btn pb2-primary" data-primary="true" onClick={() => void save()} disabled={saving}>
+            <button type="button" className="pb2-btn pb2-primary" data-primary="true" onClick={() => void save()} disabled={saving || writingSettings || view === 'terminology'}>
               {mode === 'formation' ? 'Save formation' : 'Save play'}
             </button>
             {notice && (
@@ -490,7 +519,7 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
       )}
       {view === 'terminology' && (
         <div className="pb2-panel-wrap">
-          <TerminologyPanel settings={settings} onChange={next => void saveSettings(next)} />
+          <TerminologyPanel settings={settings} onChange={saveSettings} />
           <button type="button" className="pb2-btn" onClick={() => setView('sheet')}>
             Back to the play
           </button>

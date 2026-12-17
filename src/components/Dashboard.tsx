@@ -21,7 +21,23 @@ const ContentReview = lazy(() => import('../features/playbook2/review/ContentRev
 
 const Dashboard: React.FC = () => {
   const { user, loading: authLoading, signOut } = useAuth();
-  const { currentTeam, loading, error } = useTeam();
+  if (authLoading) return <LoadingSpinner text="Loading your coaching dashboard..." />;
+  if (!user || user.isAnonymous) return <SignInScreen />;
+
+  return <CoachingWorkspace key={user.uid} user={user} signOut={signOut} />;
+};
+
+type CoachingProps = {
+  user: NonNullable<ReturnType<typeof useAuth>['user']>;
+  signOut: () => Promise<void>;
+};
+
+const CoachingWorkspace: React.FC<CoachingProps> = ({ user, signOut }) => {
+  const { currentTeam: selectedTeam, loading, error, archivedTeams } = useTeam();
+  // A remembered selection is useful only after the current session verifies access.
+  const currentTeam = loading || error ? null : selectedTeam;
+  const owner = currentTeam?.ownerId === user.uid;
+  const ownedTeamId = owner ? currentTeam?.id : undefined;
   const [activeTab, setActiveTab] = useState('overview');
   const volatileDraft = useRef(false);
   const mayLeave = () => !volatileDraft.current || window.confirm('Your latest play edits are only in memory. Leave and lose those edits?');
@@ -31,25 +47,14 @@ const Dashboard: React.FC = () => {
     setActiveTab(id);
   };
   const [practiceFocus, setPracticeFocus] = useState<PracticePlayFocus | null>(null);
-  // Do not carry an old team's play reference to a newly selected team.
-  useEffect(() => { setPracticeFocus(null); }, [currentTeam?.id]);
-  const focusForCurrentTeam = focusBelongsToTeam(practiceFocus, currentTeam?.id) ? practiceFocus : null;
+  // A role change can invalidate the pin even when the team ID stays the same.
+  useEffect(() => { setPracticeFocus(null); }, [ownedTeamId]);
+  const focusForCurrentTeam = focusBelongsToTeam(practiceFocus, ownedTeamId) ? practiceFocus : null;
   const planPractice = (focus: PracticePlayFocus) => {
-    if (!focusBelongsToTeam(focus, currentTeam?.id)) return;
-    if (focus.schemaVersion === 4 && (!user || currentTeam?.ownerId !== user.uid)) return;
+    if (!ownedTeamId || !focusBelongsToTeam(focus, ownedTeamId)) return;
     setPracticeFocus(focus);
     setActiveTab('practice');
   };
-
-  if (authLoading) {
-    return <LoadingSpinner text="Loading your coaching dashboard..." />;
-  }
-
-  // A leftover anonymous session (from an older build) also gets the sign-in screen; signing in from there
-  // links the new account to it.
-  if (!user || user.isAnonymous) {
-    return <SignInScreen />;
-  }
 
   const tabs = [
     { id: 'overview', name: 'Overview', short: 'Overview', icon: LayoutDashboard },
@@ -59,15 +64,20 @@ const Dashboard: React.FC = () => {
     ...(isContentReviewEnabled() ? [{ id: 'review', name: 'Content review', short: 'Review', icon: ListChecks }] : []),
   ];
   const account = user.email || user.displayName || 'Coach';
-  const owner = !!currentTeam && currentTeam.ownerId === user.uid;
+  const canRestore = !loading && !error && archivedTeams?.length > 0;
   const shortcuts = [
     ...(owner ? [
       { id: 'playbook', title: 'Open playbook', detail: 'Design a play or review one you saved.', icon: NotebookPen },
       { id: 'practice', title: 'Plan a practice', detail: 'Set a goal, choose a date and organize your first period.', icon: ClipboardList },
     ] : []),
-    { id: 'teams', title: currentTeam ? 'Manage teams' : 'Set up a team',
-      detail: currentTeam ? 'View team details or switch teams.' : 'Create a team to save your plays and practice plans.', icon: UsersRound },
+    { id: 'teams', title: currentTeam ? 'Manage teams' : canRestore ? 'Restore a team' : 'Set up a team',
+      detail: currentTeam ? 'View team details or switch teams.' : canRestore
+        ? 'Open Teams to restore an archived team and its saved work.'
+        : 'To create a team, verify your email and ask your program administrator for coach approval.', icon: UsersRound },
   ];
+  const needsOwner = activeTab === 'practice' || activeTab === 'playbook';
+  const memberOnly = currentTeam && !owner && needsOwner;
+  const visibleTab = loading || error || memberOnly ? null : activeTab;
 
   return (
     <div className="cc-shell">
@@ -82,7 +92,7 @@ const Dashboard: React.FC = () => {
             Coach Core AI
           </h1>
           <span className="cc-team" title={currentTeam?.name}>
-            {currentTeam?.name ?? (loading ? 'Checking access…' : 'No team selected')}
+            {currentTeam?.name ?? (loading ? 'Checking access…' : error ? 'Access unavailable' : 'No team selected')}
           </span>
           <div className="cc-account" title={account}>
             <CircleUserRound aria-hidden="true" size={18} />
@@ -111,32 +121,36 @@ const Dashboard: React.FC = () => {
       <LegacyOfflineDataNotice />
 
       <main className="cc-width cc-main" aria-label={tabs.find(tab => tab.id === activeTab)?.name}>
-        {activeTab === 'overview' && (
+        {loading && <p role="status">Checking team access…</p>}
+        {!loading && error && <p role="alert">Could not verify team access. Reconnect and reload.</p>}
+        {memberOnly && (
+          <section className="cc-overview">
+            <p role="alert">Only the team owner can open plays and practice plans. Choose a team you own in Teams.</p>
+            <button type="button" className="mt-3 min-h-11 font-semibold text-blue-800 underline" onClick={() => navigate('teams')}>
+              Manage teams
+            </button>
+          </section>
+        )}
+        {visibleTab === 'overview' && (
           <section className="cc-overview">
             <h2>{currentTeam?.name ?? 'Your coaching workspace'}</h2>
-            {loading ? <p role="status">Checking team access…</p> : !currentTeam && error ? (
-              <p role="alert">Could not verify team access. Reconnect and reload.</p>
-            ) : (
-              <>
-                {currentTeam && !owner && <p>Only the team owner can open plays and practice plans. Select a team you own to continue.</p>}
-                <div className="cc-shortcuts">
-                  {shortcuts.map(({ id, title, detail, icon: Icon }) => (
-                    <button key={id} type="button" onClick={() => setActiveTab(id)}>
-                      <Icon aria-hidden="true" size={24} />
-                      <span><strong>{title}</strong>{detail}</span>
-                      <ArrowRight aria-hidden="true" size={20} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+            {currentTeam && !owner && <p>Only the team owner can open plays and practice plans. Select a team you own to continue.</p>}
+            <div className="cc-shortcuts">
+              {shortcuts.map(({ id, title, detail, icon: Icon }) => (
+                <button key={id} type="button" onClick={() => navigate(id)}>
+                  <Icon aria-hidden="true" size={24} />
+                  <span><strong>{title}</strong>{detail}</span>
+                  <ArrowRight aria-hidden="true" size={20} />
+                </button>
+              ))}
+            </div>
           </section>
         )}
 
-        {activeTab === 'teams' && <TeamManagement />}
-        {activeTab === 'practice' && <PracticePlanner focusPlay={focusForCurrentTeam} onOpenPlaybook={() => navigate('playbook')} />}
-        {activeTab === 'playbook' && (
-          <ErrorBoundary>
+        {visibleTab === 'teams' && <TeamManagement />}
+        {visibleTab === 'practice' && <PracticePlanner focusPlay={focusForCurrentTeam} onOpenPlaybook={() => navigate('playbook')} />}
+        {visibleTab === 'playbook' && (
+          <ErrorBoundary key={ownedTeamId}>
             {isPlaybookV4Enabled() ? (
               <Suspense fallback={<LoadingSpinner text="Loading your playbook..." />}>
                 <PlaybookV4Screen onPlanPractice={planPractice} volatileDraft={volatileDraft} />
@@ -149,10 +163,10 @@ const Dashboard: React.FC = () => {
               <Suspense fallback={<LoadingSpinner text="Loading your playbook..." />}>
                 <SmartPlaybook scope={{ uid: user.uid, teamId: currentTeam.id }} />
               </Suspense>
-            ) : <p role="status">{loading ? 'Checking team access…' : 'Choose a team you own in Teams to open its playbook.'}</p>}
+            ) : <p role="status">Choose a team you own in Teams to open its playbook.</p>}
           </ErrorBoundary>
         )}
-        {activeTab === 'review' && isContentReviewEnabled() && (
+        {visibleTab === 'review' && isContentReviewEnabled() && (
           <ErrorBoundary>
             <Suspense fallback={<LoadingSpinner text="Loading the review queue..." />}>
               <ContentReview reviewer={user.displayName?.trim() || 'Owner'} />

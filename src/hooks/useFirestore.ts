@@ -22,6 +22,15 @@ export const usePracticePlans = (teamId: string | undefined) => {
   const [listError, setListError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  const [observedTeam, setObservedTeam] = useState(teamId);
+  if (teamId !== observedTeam) {
+    setObservedTeam(teamId);
+    setPlans([]);
+    setLoading(!!teamId);
+    setError(null);
+    setListError(null);
+  }
+
   // Load plans on mount and when teamId changes
   useEffect(() => {
     if (!teamId) {
@@ -107,6 +116,14 @@ export const usePlaybook = (teamId: string | undefined) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [observedTeam, setObservedTeam] = useState(teamId);
+  if (teamId !== observedTeam) {
+    setObservedTeam(teamId);
+    setPlays([]);
+    setLoading(!!teamId);
+    setError(null);
+  }
+
   // Load plays on mount and when teamId changes
   useEffect(() => {
     if (!teamId) {
@@ -119,12 +136,20 @@ export const usePlaybook = (teamId: string | undefined) => {
     setError(null);
 
     // Subscribe to real-time updates
-    const unsubscribe = subscribeToPlays(teamId, (updatedPlays) => {
+    let active = true;
+    const unsubscribe = subscribeToPlays(teamId, updatedPlays => {
+      if (!active) return;
       setPlays(updatedPlays);
+      setError(null);
+      setLoading(false);
+    }, message => {
+      if (!active) return;
+      setPlays([]);
+      setError(message);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => { active = false; unsubscribe(); };
   }, [teamId]);
 
   const createPlay = useCallback(async (playData: Omit<Play, 'id' | 'teamId' | 'createdAt' | 'updatedAt' | 'createdBy'>) => {

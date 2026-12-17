@@ -1,19 +1,37 @@
 rules_version='2'
 
 // Tested against the emulator in rules-tests/firestore.rules.test.ts (npm run test:rules; CI job firestore-rules).
-// Deploying these rules to a live project is the owner's call: firebase deploy --only firestore:rules
+// Private team root {ownerId, memberIds, name, archived?, playbook?}. Only a verified,
+// approved owner may access it. Membership projections are independent and read-only.
+// Plans may pin an existing play revision. Saved plays keep 25 immutable history copies.
+// Release candidate for emulator review. No automatic deployment.
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper function to check if user is authenticated
+    // Legacy anonymous sessions must finish linking before using private data.
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null &&
+        request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'anonymous';
+    }
+
+    function approvedCoach() {
+      return isAuthenticated() && request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('coachApproved', false) == true;
+    }
+
+    function validId(id) {
+      return id is string && id.size() > 0 && id.size() <= 1500 &&
+        id != '.' && id != '..' && !id.matches('.*[/].*');
+    }
+
+    function validName(value) {
+      return value is string && value.size() <= 120 && value.matches('.*[^[:space:]].*');
     }
 
     // Helper function to check if user is the team owner (coach)
     function isTeamOwner(teamId) {
       let team = get(/databases/$(database)/documents/teams/$(teamId)).data;
-      return isAuthenticated() && team.ownerId == request.auth.uid && team.get('archived', false) == false;
+      return approvedCoach() && validId(teamId) && team.ownerId == request.auth.uid && team.get('archived', false) == false;
     }
 
     // Admins (waitlist and user-profile access). The email must be verified: anyone can create an
@@ -44,11 +62,25 @@ service cloud.firestore {
           request.resource.data.memberIds == resource.data.memberIds.removeAll([uid]) &&
           !existsAfter(/databases/$(database)/documents/teamMemberships/$(uid)/entries/$(teamId));
       }
+      function validSettings(value) {
+        return value is map && value.keys().hasOnly(['level', 'terminology', 'formations']) &&
+          value.level in ['youth', 'jv', 'varsity'] &&
+          value.terminology is map && value.terminology.size() <= 256 &&
+          value.formations is list && value.formations.size() <= 256;
+      }
+      function validEdit(before, after) {
+        let changed = after.diff(before).affectedKeys();
+        return changed.hasOnly(['name', 'memberIds', 'memberDetails', 'playbook', 'updatedAt', 'archived']) &&
+          (!changed.hasAny(['updatedAt']) || after.updatedAt == request.time) &&
+          (!changed.hasAny(['name']) || validName(after.name)) &&
+          (!changed.hasAny(['memberDetails']) || (after.memberDetails is list && after.memberDetails.size() <= after.memberIds.size())) &&
+          (!changed.hasAny(['playbook']) || validSettings(after.playbook));
+      }
       function ownerEdit() {
         let before = resource.data;
         let after = request.resource.data;
         let removed = before.memberIds.removeAll(after.memberIds);
-        return before.ownerId == request.auth.uid && after.ownerId == before.ownerId &&
+        return approvedCoach() && before.ownerId == request.auth.uid && validEdit(before, after) && after.ownerId == before.ownerId &&
           after.memberIds is list && request.auth.uid in after.memberIds &&
           after.get('archived', false) is bool && (
             // Archive and restore never mutate the team identity, playbook or members.
@@ -60,14 +92,15 @@ service cloud.firestore {
       }
 
       // Firestore grants reads of whole documents, including playbook and old contact data.
-      allow read: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow read: if approvedCoach() && resource.data.ownerId == request.auth.uid;
 
       // Approval is a server-issued Auth claim. A self-edited profile cannot confer it.
-      allow create: if isAuthenticated() && request.auth.token.email_verified == true &&
-        request.auth.token.get('coachApproved', false) == true &&
+      allow create: if approvedCoach() &&
         request.resource.data.keys().hasOnly(['name', 'code', 'ownerId', 'memberIds', 'createdAt', 'updatedAt']) &&
-        request.resource.data.name is string && request.resource.data.name.size() > 0 &&
-        request.resource.data.name.size() <= 120 &&
+        validName(request.resource.data.name) &&
+        request.resource.data.get('code', 'ABCDEFGH').matches('^[A-HJ-NP-Z2-9]{8}$') &&
+        request.resource.data.get('createdAt', request.time) == request.time &&
+        request.resource.data.get('updatedAt', request.time) == request.time &&
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.memberIds == [request.auth.uid];
 
@@ -77,6 +110,40 @@ service cloud.firestore {
 
       // No client hard delete. The owner can explicitly archive and restore instead.
       allow delete: if false;
+    }
+
+    // Validate the committed target, including a simultaneous prune or delete. A pin
+    // cannot be moved by an ordinary plan edit. Existing plans survive snapshot expiry.
+    function validRevisionPin(teamId, focus) {
+      let parent = getAfter(/databases/$(database)/documents/plays/$(focus.playId)).data;
+      let copy = getAfter(/databases/$(database)/documents/plays/$(focus.playId)/revisions/$(string(focus.revision))).data;
+      return parent.teamId == teamId && parent.schemaVersion == 4 &&
+        focus.revision <= parent.revision && focus.revision > parent.revision - 25 &&
+        copy.playId == focus.playId && copy.teamId == teamId && copy.revision == focus.revision &&
+        copy.play.teamId == teamId && copy.play.schemaVersion == 4 &&
+        copy.play.name == focus.playName && copy.play.revision == focus.revision;
+    }
+    function validLegacyPin(teamId, focus) {
+      let parent = getAfter(/databases/$(database)/documents/plays/$(focus.playId)).data;
+      return parent.teamId == teamId && parent.schemaVersion == 3 && parent.name == focus.playName;
+    }
+    function validPin(teamId, focus) {
+      return focus is map && validId(focus.playId) && validName(focus.playName) &&
+        ((focus.schemaVersion == 4 && focus.keys().hasOnly(['playId', 'playName', 'schemaVersion', 'revision']) &&
+          focus.revision is int && focus.revision > 0 && validRevisionPin(teamId, focus)) ||
+         (focus.schemaVersion == 3 && focus.keys().hasOnly(['playId', 'playName', 'schemaVersion']) &&
+          validLegacyPin(teamId, focus)));
+    }
+    function validPlan(plan) {
+      return plan.keys().hasOnly(['teamId','name','date','duration','periods','goals','notes',
+        'createdBy','createdAt','updatedAt','focusPlay']) &&
+        validName(plan.name) &&
+        plan.get('date','') is string && plan.get('date','').size() <= 64 &&
+        plan.get('duration',0) is number && plan.get('duration',0) >= 0 && plan.get('duration',0) <= 1440 &&
+        plan.get('periods',[]) is list && plan.get('periods',[]).size() <= 256 &&
+        plan.get('goals',[]) is list && plan.get('goals',[]).size() <= 128 &&
+        plan.get('notes','') is string && plan.get('notes','').size() <= 10000 &&
+        plan.get('createdAt', request.time) is timestamp && plan.get('updatedAt', request.time) is timestamp;
     }
 
     // Practice Plans collection
@@ -89,17 +156,34 @@ service cloud.firestore {
       // Denied: "Only the coach can create practice plans."
       allow create: if isAuthenticated() &&
         isTeamOwner(request.resource.data.teamId) &&
-        request.resource.data.createdBy == request.auth.uid;
+        request.resource.data.createdBy == request.auth.uid &&
+        validPlan(request.resource.data) &&
+        (!('focusPlay' in request.resource.data) || validPin(request.resource.data.teamId, request.resource.data.focusPlay));
 
       // Only the coach can update practice plans; a doc cannot be moved to another team or re-attributed
       // Denied: "Only the coach can modify practice plans."
       allow update: if isTeamOwner(resource.data.teamId) &&
         request.resource.data.teamId == resource.data.teamId &&
-        request.resource.data.createdBy == resource.data.createdBy;
+        request.resource.data.createdBy == resource.data.createdBy &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['focusPlay', 'createdAt']) &&
+        validPlan(request.resource.data);
 
       // Only the coach can delete practice plans
       // Denied: "Only the coach can delete practice plans."
       allow delete: if isTeamOwner(resource.data.teamId);
+    }
+
+    // Only an opaque ID and a boolean survive a V4 deletion. Otherwise recreating
+    // an old ID could silently redirect a previously pinned practice to new geometry.
+    match /retiredPlayIds/{playId} {
+      function retiresOwnedPlay() {
+        let path = /databases/$(database)/documents/plays/$(playId);
+        let play = get(path).data;
+        return isTeamOwner(play.teamId) && play.schemaVersion == 4 && !existsAfter(path);
+      }
+      allow create: if request.resource.data.keys().hasOnly(['retired']) &&
+        request.resource.data.retired == true && retiresOwnedPlay();
+      allow read, update, delete: if false;
     }
 
     // Plays collection
@@ -113,6 +197,8 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isTeamOwner(request.resource.data.teamId) &&
         request.resource.data.createdBy == request.auth.uid &&
+        !exists(/databases/$(database)/documents/retiredPlayIds/$(playId)) &&
+        request.resource.data.get('schemaVersion', 0) in [0, 1, 2, 3, 4] &&
         // Canonical v3 plays start at revision 1 (optimistic concurrency, T-109).
         // Client-side writes can only create draft v3 plays. Publication requires
         // a separate reviewed server-side process, not a coach-editable JSON flag.
@@ -153,24 +239,53 @@ service cloud.firestore {
       // Publication/retirement requires a separately reviewed server-side workflow.
       allow delete: if isTeamOwner(resource.data.teamId) &&
         (resource.data.get('schemaVersion', 0) != 3 ||
-         resource.data.get('status', '') != 'published');
+         resource.data.get('status', '') != 'published') &&
+        (resource.data.get('schemaVersion', 0) != 4 ||
+          existsAfter(/databases/$(database)/documents/retiredPlayIds/$(playId)));
 
       // Revision history of a v4 play: one immutable copy per saved revision, coach only.
       match /revisions/{revisionId} {
-        allow read: if isTeamOwner(resource.data.teamId);
+        // Confirm the parent before allowing a read of its exact revision path.
+        function parentMatches() {
+          let parent = get(/databases/$(database)/documents/plays/$(playId)).data;
+          return parent.teamId == resource.data.teamId && parent.schemaVersion == 4;
+        }
+        function advancesParent() {
+          let path = /databases/$(database)/documents/plays/$(playId);
+          return getAfter(path).data.schemaVersion == 4 &&
+            (!exists(path) || get(path).data.revision + 1 == request.resource.data.revision);
+        }
+        function expiresWithSave() {
+          let path = /databases/$(database)/documents/plays/$(playId);
+          return getAfter(path).data.revision == get(path).data.revision + 1 &&
+            getAfter(path).data.revision == resource.data.revision + 25 &&
+            revisionId == string(resource.data.revision);
+        }
+        function retained() {
+          let latest = get(/databases/$(database)/documents/plays/$(playId)).data.revision;
+          return resource.data.playId == playId && resource.data.revision is int &&
+            revisionId == string(resource.data.revision) && resource.data.revision > 0 &&
+            resource.data.revision <= latest && resource.data.revision > latest - 25;
+        }
+        allow get: if isTeamOwner(resource.data.teamId) && parentMatches() && retained();
+        // Even a limited list can include expired legacy copies. Only canonical IDs are readable.
+        allow list: if false;
 
         // A copy can only be written in the same commit as the play revision it copies, and must match it.
         allow create: if isTeamOwner(request.resource.data.teamId) &&
           request.resource.data.playId == playId &&
           request.resource.data.savedBy == request.auth.uid &&
+          request.resource.data.savedAt is timestamp && advancesParent() &&
           request.resource.data.revision is int &&
           revisionId == string(request.resource.data.revision) &&
           request.resource.data.keys().hasOnly(['teamId', 'playId', 'revision', 'savedBy', 'savedAt', 'play']) &&
           copiesPlay(request.resource.data, getAfter(/databases/$(database)/documents/plays/$(playId)).data);
 
-        // History is never edited. The coach may remove copies (pruning old ones, or deleting the play).
+        // A standalone history delete must never invalidate a recent practice pin.
         allow update: if false;
-        allow delete: if isTeamOwner(resource.data.teamId);
+        allow delete: if isTeamOwner(resource.data.teamId) && parentMatches() &&
+          resource.data.playId == playId &&
+          (!existsAfter(/databases/$(database)/documents/plays/$(playId)) || expiresWithSave());
       }
     }
 
@@ -184,7 +299,7 @@ service cloud.firestore {
         request.resource.data.publishedBy == request.auth.uid &&
         request.resource.data.schemaVersion == 4 &&
         request.resource.data.kind == 'published-play' &&
-        request.resource.data.playId is string &&
+        validId(request.resource.data.playId) &&
         request.resource.data.revision is int &&
         snapshotId == request.resource.data.playId + '_r' + string(request.resource.data.revision) &&
         request.resource.data.keys().hasOnly(['schemaVersion', 'kind', 'teamId', 'playId', 'revision', 'publishedBy', 'publishedAt', 'play']) &&
@@ -198,12 +313,16 @@ service cloud.firestore {
     // Structural checks for a v4 play. The app validates the full document (football-core validatePlayDocV4);
     // these rules hold the properties that must be true even for a hostile client.
     function isWellFormedPlayV4(data) {
-      return data.schemaVersion == 4 &&
+      return data.keys().hasOnly(['schemaVersion','teamId','name','coordinateProfile','fieldProfileId',
+          'ruleProfileId','ball','formation','players','playerSeq','assignments','defense','install',
+          'protection','releases','hot','concept','read','level','tags','notes','provenance','unresolved',
+          'revision','createdBy','updatedAt']) &&
+        data.schemaVersion == 4 && validName(data.name) &&
         data.revision is int &&
         data.coordinateProfile == 'cc-yards-v1' &&
         data.fieldProfileId is string && data.fieldProfileId.size() <= 40 &&
         data.ruleProfileId is string && data.ruleProfileId.size() <= 40 &&
-        data.name is string && data.name.size() <= 120 &&
+        data.level in ['youth','jv','varsity'] &&
         data.notes is string && data.notes.size() <= 5000 &&
         data.players is list && data.players.size() >= 1 && data.players.size() <= 22 &&
         data.playerSeq is int && data.playerSeq >= data.players.size() &&
@@ -220,7 +339,10 @@ service cloud.firestore {
 
     // True when this write is committed together with the immutable copy of the revision it creates.
     function hasRevisionCopy(playId, play) {
-      return copiesPlay(
+      return (play.revision <= 25 ||
+          !existsAfter(/databases/$(database)/documents/plays/$(playId)/revisions/$(string(play.revision - 25)))) &&
+        !exists(/databases/$(database)/documents/plays/$(playId)/revisions/$(string(play.revision))) &&
+        copiesPlay(
         getAfter(/databases/$(database)/documents/plays/$(playId)/revisions/$(string(play.revision))).data, play);
     }
 

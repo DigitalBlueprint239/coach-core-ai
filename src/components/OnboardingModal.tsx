@@ -1,22 +1,22 @@
 // src/components/OnboardingModal.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 // Every step describes something that works today. Features that are not built are named once, as not built.
 // src/components/__tests__/OnboardingModal.test.tsx fails if this copy starts promising them again.
 const ONBOARDING_STEPS = [
   {
     title: 'Welcome to Coach Core AI',
-    description: 'This is an early version of a football coaching tool. Here is what you can do with it today.',
+    description: 'Plan practice and draw plays for your football team. Take a quick tour or close it to sign in.',
     illustration: '🏆'
   },
   {
     title: 'Your team',
-    description: 'Sign in and create a team in Teams. Choose the active team before you start planning.',
+    description: 'To create a team, verify your email and ask your program administrator for coach approval. Only the team owner can open its plays and practice plans.',
     illustration: '👥'
   },
   {
     title: 'Practice Planner',
-    description: 'Write a practice plan for your team and save it.',
+    description: 'Choose a team you own in Teams. Open Practice Plans to write and save a practice for that team.',
     illustration: '📋'
   },
   {
@@ -31,7 +31,7 @@ const ONBOARDING_STEPS = [
   },
   {
     title: 'Ready to get started?',
-    description: 'Start by creating your team.',
+    description: 'Sign in and open Teams to choose your team or set one up.',
     illustration: '🚀'
   }
 ];
@@ -45,15 +45,25 @@ interface OnboardingModalProps {
   className?: string;
 }
 
-export const OnboardingModal: React.FC<OnboardingModalProps> = ({
-  open,
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({ open, ...props }) =>
+  open ? <Tour {...props} /> : null;
+
+const Tour: React.FC<Omit<OnboardingModalProps, 'open'>> = ({
   onClose,
   onComplete,
   className = ''
 }) => {
   const [step, setStep] = useState(0);
-
-  if (!open) return null;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (typeof element.showModal === 'function') element.showModal();
+    else element.setAttribute('open', '');
+    return () => element.close?.();
+  }, []);
 
   const handleNext = () => {
     if (step < ONBOARDING_STEPS.length - 1) {
@@ -62,7 +72,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       onComplete?.();
       onClose();
     }
-};
+  };
 
   const handleBack = () => {
     if (step > 0) setStep(step - 1);
@@ -71,14 +81,18 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const { title, description, illustration } = ONBOARDING_STEPS[step];
 
   return (
-    <div className={`onboarding-modal-overlay ${className}`}>
-      <div className="onboarding-modal">
-        <div className="onboarding-illustration">{illustration}</div>
-        <h2 className="onboarding-title">{title}</h2>
-        <p className="onboarding-description">{description}</p>
+    <dialog ref={dialog} className={`onboarding-modal ${className}`} onCancel={onClose}
+      aria-labelledby={titleId} aria-describedby={descriptionId}>
+        <div aria-live="polite" aria-atomic="true">
+          <div className="onboarding-illustration" aria-hidden="true">{illustration}</div>
+          <p>Step {step + 1} of {ONBOARDING_STEPS.length}</p>
+          <h2 id={titleId} className="onboarding-title">{title}</h2>
+          <p id={descriptionId} className="onboarding-description">{description}</p>
+        </div>
 
         <div className="onboarding-actions">
           <button
+            type="button"
             className="onboarding-btn primary"
             onClick={handleNext}
           >
@@ -86,6 +100,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           </button>
           {step > 0 && (
             <button
+              type="button"
               className="onboarding-btn secondary"
               onClick={handleBack}
             >
@@ -93,27 +108,24 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             </button>
           )}
         </div>
-        <button className="onboarding-close" onClick={onClose} aria-label="Close onboarding">×</button>
-      </div>
+        <button type="button" className="onboarding-close" onClick={onClose} aria-label="Close onboarding">×</button>
       <style>{`
-        .onboarding-modal-overlay {
-          position: fixed;
-          top: 0; left: 0; right: 0; bottom: 0;
+        .onboarding-modal::backdrop {
           background: rgba(0,0,0,0.5);
-          z-index: 2000;
-          display: flex;
-          align-items: center;
-          justify-content: center;
         }
         .onboarding-modal {
+          margin: auto;
+          border: 0;
+          color: #123b6d;
           background: white;
           border-radius: 16px;
           box-shadow: 0 8px 32px rgba(0,0,0,0.18);
           padding: 2rem 2.5rem;
           max-width: 400px;
-          width: 100%;
+          width: calc(100% - 2rem);
+          max-height: 90dvh;
+          overflow-y: auto;
           text-align: center;
-          position: relative;
         }
         .onboarding-illustration {
           font-size: 3rem;
@@ -145,7 +157,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           transition: background 0.2s;
         }
         .onboarding-btn.primary {
-          background: linear-gradient(135deg, #0084ff, #00d4ff);
+          background: #123b6d;
           color: white;
         }
         .onboarding-btn.secondary {
@@ -159,7 +171,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           background: none;
           border: none;
           font-size: 1.5rem;
-          color: #aaa;
+          min-width: 44px;
+          min-height: 44px;
+          color: #374151;
           cursor: pointer;
         }
         .onboarding-close:hover {
@@ -172,6 +186,6 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           }
         }
       `}</style>
-    </div>
+    </dialog>
   );
 };

@@ -40,26 +40,27 @@ const LEVEL_NAME: Record<Level, string> = { youth: 'Youth', jv: 'JV', varsity: '
 
 export const TerminologyPanel: React.FC<TerminologyPanelProps> = ({ settings, onChange }) => {
   const ids = useId();
-  const [draft, setDraft] = useState<Record<string, string>>(() => ({ ...settings.terminology }));
-  // Follow the stored terminology when it changes from outside (a late load, or a save rolled back on error).
-  const [seen, setSeen] = useState(settings.terminology);
-  if (seen !== settings.terminology) {
-    setSeen(settings.terminology);
-    setDraft({ ...settings.terminology });
+  // Keep the active input separate from committed values. A previous blur may
+  // finish while the coach is typing the next word, including a remote edit.
+  const [draft, setDraft] = useState<{ term: string; value: string; original?: string } | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const live = { ...settings.terminology };
+  if (draft) {
+    const value = draft.value.trim();
+    if (!value || value === draft.term) delete live[draft.term];
+    else live[draft.term] = value;
   }
 
-  const cleaned = (d: Record<string, string>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(d)) if (v.trim() && v.trim() !== k) out[k] = v.trim();
-    return out;
-  };
-  const live = cleaned(draft);
-
   const commit = () => {
-    const next = cleaned(draft);
-    const prev = settings.terminology;
-    const same = Object.keys(next).length === Object.keys(prev).length && Object.entries(next).every(([k, v]) => prev[k] === v);
-    if (!same) onChange({ ...settings, terminology: next });
+    if (!draft) return;
+    setDraft(null);
+    const previous = settings.terminology[draft.term];
+    if (live[draft.term] === previous) return;
+    if (draft.original !== previous) {
+      setConflict(`Another device changed the same word. “${draft.value}” was not saved. Review the current word for ${draft.term}.`);
+      return;
+    }
+    onChange({ ...settings, terminology: live });
   };
 
   const section = (title: string, rows: Row[]) => (
@@ -78,8 +79,15 @@ export const TerminologyPanel: React.FC<TerminologyPanelProps> = ({ settings, on
             aria-label={`Your word for ${r.term} (${r.meaning})`}
             placeholder={r.term}
             maxLength={24}
-            value={draft[r.term] ?? ''}
-            onChange={e => setDraft(d => ({ ...d, [r.term]: e.target.value }))}
+            value={draft?.term === r.term ? draft.value : settings.terminology[r.term] ?? ''}
+            onChange={e => {
+              setConflict(null);
+              setDraft({
+                term: r.term,
+                value: e.target.value,
+                original: draft?.term === r.term ? draft.original : settings.terminology[r.term],
+              });
+            }}
             onBlur={commit}
             onKeyDown={e => {
               if (e.key === 'Enter') commit();
@@ -97,6 +105,7 @@ export const TerminologyPanel: React.FC<TerminologyPanelProps> = ({ settings, on
       </h2>
       <p className="pb2-muted">Our word on the left, yours on the right. Leave a row empty to keep ours.</p>
 
+      {conflict && <p role="alert">{conflict}</p>}
       <div className="pb2-term-preview">
         <span className="pb2-muted">Preview</span>
         <p data-testid="terminology-preview">{applyTerminology(PREVIEW, live)}</p>

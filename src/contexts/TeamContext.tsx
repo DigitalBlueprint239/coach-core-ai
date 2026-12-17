@@ -13,6 +13,8 @@ import {
   onSnapshot,
   serverTimestamp
 } from 'firebase/firestore';
+import { useAuth } from '../components/AuthProvider';
+import { useCoachApproval, type CoachAccess } from './useCoachApproval';
 import { db, auth } from '../services/firebase';
 
 // Types
@@ -93,28 +95,41 @@ function savedSelection(uid: string): string | null {
 }
 
 export const TeamProvider: React.FC<TeamProviderProps> = ({ children }) => {
-  const uid = auth.currentUser?.uid ?? null;
-  return <TeamSession key={uid ? `user:${uid}` : 'signed-out'} uid={uid}>{children}</TeamSession>;
+  const { user } = useAuth();
+  const uid = user && !user.isAnonymous && user.uid === auth.currentUser?.uid ? user.uid : null;
+  const access = useCoachApproval(uid);
+  return <TeamSession key={uid ? `user:${uid}` : 'signed-out'} uid={uid} access={access}>{children}</TeamSession>;
 };
 
-const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid, children }) => {
+const TeamSession: React.FC<TeamProviderProps & { uid: string | null; access: CoachAccess }> = ({ uid, access, children }) => {
   const [userTeams, setUserTeams] = useState<Team[]>([]);
   const [archivedTeams, setArchivedTeams] = useState<Team[]>([]);
   const [selectedId, setSelectedId] = useState(() => uid ? savedSelection(uid) : null);
-  const [loading, setLoading] = useState(!!uid);
-  const [accessError, setAccessError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!!uid && access !== 'unavailable');
+  const [accessError, setAccessError] = useState<string | null>(
+    access === 'unavailable' ? 'Could not verify coach access. Reconnect and reload.' : null);
+  // Preserve the navigation shell when verification succeeds mid-form. Drop the old
+  // permission scope before any child renders, including on loss of approval.
+  const [sessionAccess, setSessionAccess] = useState(access);
+  if (sessionAccess !== access) {
+    setSessionAccess(access);
+    setUserTeams([]);
+    setArchivedTeams([]);
+    setLoading(!!uid && access !== 'unavailable');
+    setAccessError(access === 'unavailable' ? 'Could not verify coach access. Reconnect and reload.' : null);
+  }
   // A saved preference never supplies team data or access. Membership and owner changes
   // take effect on the same render as the new list, even when the id didn't change.
   const currentTeam = userTeams.find(team => team.id === selectedId) ?? null;
 
   function requireUser() {
     const user = auth.currentUser;
-    if (!user || user.uid !== uid) throw new Error('User must be authenticated');
+    if (!user || user.isAnonymous || user.uid !== uid) throw new Error('User must be authenticated');
     return user;
   }
 
   useEffect(() => {
-    if (!uid || loading || accessError) return;
+    if (!uid || loading || accessError || access !== 'owner-eligible') return;
     try {
       const key = `cc:currentTeam:${uid}`;
       if (selectedId) localStorage.setItem(key, selectedId);
@@ -122,7 +137,7 @@ const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid
     } catch {
       // A storage restriction only prevents remembering the selection on the next visit.
     }
-  }, [uid, loading, accessError, selectedId]);
+  }, [uid, access, loading, accessError, selectedId]);
 
   // Create a new team
   const createTeam = async (name: string): Promise<string> => {
@@ -229,7 +244,7 @@ const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid
 
   // Load user's teams
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || access === 'checking' || access === 'unavailable') return;
     let active = true;
     const confirmed = new Map<'owned' | 'member', Map<string, Team>>();
     function fail() {
@@ -246,9 +261,16 @@ const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid
       target, { includeMetadataChanges: true }, snapshot => {
         if (!active || auth.currentUser?.uid !== uid) return;
         if (snapshot.metadata.fromCache) {
+          // Never admit a team from cache. Preserve only previously confirmed owner
+          // state for the local draft editor during a network interruption. Server
+          // operations still require a fresh read and rules approval. Remove member
+          // projections on disconnect until the directory confirms them again.
           if (!confirmed.has(source)) {
             setAccessError('Waiting for the server to verify team access. Reconnect if offline.');
             setLoading(false);
+          } else if (source === 'member') {
+            confirmed.set('member', new Map());
+            setUserTeams(teams => teams.filter(team => team.ownerId === uid));
           }
           return;
         }
@@ -282,14 +304,17 @@ const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid
       }, fail
     );
 
-    const stopOwned = watch('owned', query(collection(db, 'teams'), where('ownerId', '==', uid)));
+    if (access === 'member-only') confirmed.set('owned', new Map());
+    const stopOwned = access === 'owner-eligible'
+      ? watch('owned', query(collection(db, 'teams'), where('ownerId', '==', uid)))
+      : undefined;
     const stopMember = watch('member', collection(db, 'teamMemberships', uid, 'entries'));
     return () => {
       active = false;
-      stopOwned();
+      stopOwned?.();
       stopMember();
     };
-  }, [uid]);
+  }, [uid, access]);
 
   const value: TeamContextType = {
     currentTeam,

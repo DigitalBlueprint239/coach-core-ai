@@ -32,3 +32,22 @@ describe('Firebase startup', () => {
     }
   });
 });
+
+describe('Firebase deployment isolation', () => {
+  const config = (projectId: string) => ({ ...setup, projectId,
+    authDomain: projectId + '.firebaseapp.com', storageBucket: projectId + '.firebasestorage.app' });
+  it.each(['staging', 'preview'])('refuses production and mixed resources in %s', env => {
+    const isolated = config('synthetic-staging');
+    expect(() => checkFirebaseSetup(isolated, env)).not.toThrow();
+    expect(() => checkFirebaseSetup(config('coach-core-ai'), env)).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup({ ...isolated, authDomain: 'other.firebaseapp.com' }, env)).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup({ ...isolated, storageBucket: 'other.appspot.com' }, env)).toThrow(FirebaseSetupError);
+  });
+  it('rejects wrong project, invalid environment and previously initialized mismatches', () => {
+    expect(() => checkFirebaseSetup(config('demo-team'), 'production')).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup(setup, 'preveiw')).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup(setup, undefined, config('other'))).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup(setup, undefined, { ...setup, appId: '1:123:web:other' })).toThrow(FirebaseSetupError);
+    expect(() => checkFirebaseSetup(setup, undefined, setup)).not.toThrow();
+  });
+});

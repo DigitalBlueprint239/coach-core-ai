@@ -1,7 +1,7 @@
 // Exercise the real planner, hook, Firestore service, revision reader and play card. Only the
 // Firebase transport and account/team providers are simulated. This is not a rules test.
 import React from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlayDocV4 } from '../../../football-core';
@@ -22,7 +22,7 @@ const env = vi.hoisted(() => ({
 vi.mock('../../../components/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'coach1' } }) }));
 vi.mock('../../../contexts/TeamContext', () => ({ useTeam: () => ({ currentTeam: env.team }) }));
 vi.mock('../../../ai-brain/AIContext', () => ({ useAI: () => ({}) }));
-vi.mock('../../../firebase', () => ({ auth: {}, db: {} }));
+vi.mock('../../../firebase', () => ({ auth: { currentUser: { uid: 'coach1', isAnonymous: false } }, db: {} }));
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (_auth: unknown, callback: (u: object) => void) => callback({ uid: 'coach1' }),
 }));
@@ -104,6 +104,27 @@ async function openSavedPin() {
 }
 
 describe('Practice links to saved revisions', () => {
+  it('fits long labels and limits notes while saving the exact 120-character play reference', async () => {
+    const playName = 'Z'.repeat(88) + '🏈' + 'X'.repeat(30);
+    expect(playName).toHaveLength(120);
+    const record = env.records.get(revisionPath)!;
+    env.records.set(revisionPath, { ...record, play: { ...(record.play as object), name: playName } });
+    render(<PracticePlanner focusPlay={{ ...focus, playName }} />);
+    expect(screen.getByLabelText('Practice name')).toHaveValue('Practice: ' + 'Z'.repeat(88) + '…');
+    expect(screen.getByLabelText('First practice period')).toHaveValue('Rehearse ' + 'Z'.repeat(88) + '🏈…');
+    await click('Game Prep');
+    const notes = screen.getByLabelText('Coaching notes');
+    expect(notes).toHaveAttribute('maxlength', '10000');
+    fireEvent.change(notes, { target: { value: 'x'.repeat(10_001) } });
+    expect(screen.getByRole('button', { name: 'Save practice plan' })).toBeDisabled();
+    expect(env.writes).toEqual([]);
+    fireEvent.change(notes, { target: { value: 'x'.repeat(10_000) } });
+    await click('Save practice plan');
+    expect(await screen.findByText('Plan saved to Hawks with revision 3.')).toBeInTheDocument();
+    expect(env.records.get(planPath)?.focusPlay).toEqual({ ...storedLink, playName });
+    expect(env.records.get(planPath)?.notes).toHaveLength(10_000);
+  });
+
   it('verifies and stores the reference only, then reopens the original card without writing or reading the latest play', async () => {
     const planner = render(<PracticePlanner focusPlay={focus} />);
     expect(screen.getByLabelText('First practice period')).toHaveValue('Rehearse Inside Zone');
