@@ -17,6 +17,8 @@ export type Frame = {
   time: number;
   selected?: string;
   defenderFocus?: string;
+  pickDefenders?: boolean;
+  unitLabels?: Record<string,string>;
   camera: View;
   hidePaths: boolean;
   box?: boolean;

@@ -1,3 +1,6 @@
+import {roleCue} from '../../../football-core/playDocumentV4';
+import {allFilmJobs} from '../../../football-core/filmJobs';
+import {JobNotes} from './FilmLesson';
 import React from 'react';
 import type {PlayDocV4} from '../../../football-core';
 import type {Rehearsal} from '../../../football-core/zoneRehearsal';
@@ -41,6 +44,8 @@ export function StudyPanel({play,model,time,motion,selected,focus,defense,pickDe
   const block=motion.contacts.find(c=>c.weight>.1&&(defender?c.defenseId===defense:c.offenseId===selected));
   const other=block&&(defender?play.players.find(p=>p.id===block.offenseId):play.defense?.defenders.find(p=>p.id===block.defenseId));
   const job=model.jobs[selected];
+  const card=React.useMemo(()=>allFilmJobs(play,model).find(r=>r.side===(defense?'defense':'offense')&&r.id===(defense||selected)),[play,model,defense,selected]);
+  const wording=roleCue(play,defender?'defense':'offense',defender?.id??selected);
   const ball=possession(model,time);
   const carrier=play.players.find(p=>p.id===ball.holder);
   const t=variant?Math.min(time,variant.model.duration):time;
@@ -82,12 +87,14 @@ export function StudyPanel({play,model,time,motion,selected,focus,defense,pickDe
         </select>
       </label>
       <div className="ccr-kicker">{defender?'Defensive example':job?'Play assignment':'Coach review needed'}</div>
-      <h3><span>{defender?.role??player?.role}</span>{defender?'Alignment and response':job?.title??'No assignment'}</h3>
-      <p>{defender?defenseCue(defender.role,play,model):job?.detail!==job?.title?job?.detail:job?.target?'First target · '+job.target:!job?'Confirm this role before teaching.':''}</p>
+      <h3><span>{defender?.role??player?.role}</span>{defender?card?.job??'Alignment and response':job?.title??'No assignment'}</h3>
+      <p>{defender?card?.first??defenseCue(defender.role,play,model):job?.detail!==job?.title?job?.detail:job?.target?'First target · '+job.target:!job?'Confirm this role before teaching.':''}</p>
       <p className="study-status">{rolePhase(model,motion,time,defense||selected,!!defender)}{other&&' · '+other.role}</p>
       {point&&<p>From the ball · {Math.abs(point.x).toFixed(1)} yd {point.x<0?'left':'right'}, {Math.abs(point.y).toFixed(1)} yd {point.y<0?'back':'upfield'}</p>}
-      {pin&&job&&!defender&&<button type="button" className="ccr-primary" onClick={pin}>Add moment to practice</button>}
-      {defender&&<p>Practice cards use an offensive assignment. Choose an offensive player to save a moment.</p>}
+      {wording&&<p><b>Staff cue</b> {wording.en} <span lang="es">{wording.es}</span></p>}
+      {pin&&card&&(job||defender)&&<button type="button" className="ccr-primary" onClick={pin}>Add moment to practice</button>}
+      {card&&<details><summary>Assignment through the whistle</summary><JobNotes row={card}/></details>}
+      {defender&&!pin&&<p>Use Coach all 22 to pin a defensive assignment for a lesson preview.</p>}
     </section>}
     <section className="study-display">
       {children}

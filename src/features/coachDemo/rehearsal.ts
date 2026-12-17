@@ -1,3 +1,4 @@
+import {zoneLandmark} from '../../football-core/filmZone';
 import { teachingLibrary } from '../../football-core/library';
 import { installCheck } from '../../football-core/installCheck';
 import { STATUS_BADGE } from '../../football-core/verification';
@@ -66,7 +67,7 @@ export function demoRead(play:PlayDocV4):{question:string;answer:string;nodeId:s
     const side=rb.at.x<qb.at.x?'right':'left';
     return {
       nodeId:'inside-zone-give@1',
-      question:'As the back crosses toward the '+side+' guard, what is your job at the mesh?',
+      question:'As the back crosses toward the '+(play.installPolicy ? zoneLandmark(play) : side+' guard')+', what is your job at the mesh?',
       answer:'This is a called handoff. '+review.jobs[qb.id].detail,
     };
   }

@@ -12,7 +12,7 @@ import type {View} from './scene/space';
 // Slant Flat reads now name the underneath pair. Preserve earlier pinned answers as historical.
 export const ENGINE='rehearsal-4.3';
 export type Pause={
-  selected:string; time:number; camera:View; three:boolean; teaching:boolean;
+  selected:string; defenderId?:string; time:number; camera:View; three:boolean; teaching:boolean;
   clean:boolean; hidden:boolean; tactical:boolean; wide:boolean;
 };
 const visibleCoverages=teachingLibrary().coverages;

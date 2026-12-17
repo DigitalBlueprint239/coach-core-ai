@@ -1,7 +1,10 @@
+import { installedRead } from '../../../football-core/passInstall';
+import { slantJobs, slantTimeline } from '../../../football-core/slantPolicy';
+import { buildTimeline } from '../../../football-core/timelineV4';
 import { useInstall } from './useInstall';
 import { terminologyFor } from '../../../football-core/terminology';
-// The field for a v4 play. It draws only what `resolveGeometry` returns from the stored document: it never looks
-// at the route library or works out slots. Interaction is by player id.
+// Use the stored drawing in edit mode and the active rehearsal on display surfaces.
+// Interaction is by player id.
 //
 // Touch: a press selects; a drag only starts after the finger has moved a few pixels, so a tap never nudges a
 // player. Skill players and route handles have large invisible hit areas. Arrow keys move the focused player or
@@ -68,7 +71,7 @@ function sheetFor(play: PlayDocV4, geometry: ReturnType<typeof resolveGeometry>)
 
 export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = [], zone, selected, onSelect, onMovePlayer, onMoveRoutePoint, positions, ball, readOnly }) => {
   const uid = useId().replace(/:/g, '');
-  const { staff, jurisdiction } = useInstall(play);
+  const { staff, jurisdiction, projected } = useInstall(play);
   const offense = terminologyFor(staff, jurisdiction.season, 'offense');
   const defense = terminologyFor(staff, jurisdiction.season, 'defense');
   const svgRef = useRef<SVGSVGElement>(null);
@@ -77,7 +80,18 @@ export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = []
 
   // Lock the viewport to the committed play during a drag. Rescaling on every
   // pointermove would send a moving route handle away from the pointer.
-  const original = useMemo(() => resolveGeometry(play), [play]);
+  const playback=!!positions;
+  const original = useMemo(() => {
+    // Only a display surface may substitute rehearsal paths. Editing handles
+    // must always refer to vertices on the original stored drawing.
+    if (!(readOnly || playback) || projected.installPolicy?.kind!=='slant-flat') return resolveGeometry(play);
+    const base=resolveGeometry(projected);
+    const {tracks}=slantTimeline(projected,buildTimeline(projected));
+    const routes=tracks.map(({playerId,path})=>({
+      playerId,path,role:projected.players.find(p=>p.id===playerId)!.role,
+    }));
+    return {...base,routes};
+  }, [play, projected, readOnly, playback]);
   const sheet = useMemo(() => sheetFor(play, original), [play, original]);
 
   // While dragging, show the play as it would be after the drop, using the same pure edits the drop will commit.
@@ -90,7 +104,10 @@ export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = []
   const geometry = useMemo(() => shown === play ? original : resolveGeometry(shown), [shown, play, original]);
   const target = shown === play && selected ? zone?.jobs[selected]?.target : undefined;
   const secondTarget = shown === play && selected ? zone?.jobs[selected]?.secondTarget : undefined;
-  const protection = useMemo(() => protectionReview(play), [play]);
+  const display=readOnly||playback ? projected : play;
+  const filmJobs = useMemo(() => display.installPolicy?.kind==='slant-flat' && installedRead(display) ?
+    slantJobs(display,new Set(original.routes.map(route=>route.playerId))) : undefined,[display,original]);
+  const protection = useMemo(() => protectionReview(display), [display]);
   const point = shown === play && selected ? protection?.jobs[selected]?.targetId : undefined;
   const hot = useMemo(() => hotAnswer(play) ? play.hot : undefined, [play]);
 
@@ -238,7 +255,7 @@ export const FieldSheetV4: React.FC<FieldSheetV4Props> = ({ play, readOrder = []
         const custom = lineman && label !== p.role;
         const outside = sheet.outside(drawnAt);
         const name = [playerName(p.role, label, p.at, p.onLine), custom && label,
-          zone?.openJobs[p.id]?.title ?? zone?.jobs[p.id]?.title ?? protection?.jobs[p.id]?.title ?? (job ? describeJob(shown, job) : 'no assignment'),
+          zone?.openJobs[p.id]?.title ?? zone?.jobs[p.id]?.title ?? filmJobs?.[p.id]?.title ?? protection?.jobs[p.id]?.title ?? (job ? describeJob(shown, job) : 'no assignment'),
           order && 'QB target ' + order, outside && 'out of bounds'].filter(Boolean).join(', ');
         const handlers = interactive
           ? {

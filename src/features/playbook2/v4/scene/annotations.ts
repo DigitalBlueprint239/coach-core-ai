@@ -90,11 +90,12 @@ export function makeTrails() {
 
 type Point = { x: number; y: number };
 type Rect = Point & { w: number; h: number };
-type Hit = Rect & { id: string };
+type Hit = Rect & { id: string; defender?: boolean };
 const overlaps = (a: Rect, b: Rect) => Math.abs(a.x - b.x) * 2 < a.w + b.w + 3 && Math.abs(a.y - b.y) * 2 < a.h + b.h + 2;
-export const pick = (hits: Hit[], point: Point) => hits.find(h =>
+export const pickHit = (hits: Hit[], point: Point) => hits.find(h =>
   Math.abs(h.x - point.x) <= h.w / 2 && Math.abs(h.y - point.y) <= h.h / 2,
-)?.id;
+);
+export const pick = (hits: Hit[], point: Point) => pickHit(hits,point)?.id;
 
 export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: PerspectiveCamera, width: number, height: number, support?: FootPose): Hit[] {
   const hits: Hit[] = [], occupied: Rect[] = [];
@@ -146,9 +147,9 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
       }
     }
     occupied.push(body);
-    if (attack) hits.push({ ...body, id: p.id, w: Math.max(24, body.w), h: Math.max(24, body.h) });
+    if (attack || frame.pickDefenders) hits.push({ ...body, id: p.id, defender:!attack, w: Math.max(24, body.w), h: Math.max(24, body.h) });
     return [{
-      attack, selected: frame.defenderFocus ? !attack&&p.id===frame.defenderFocus : attack&&p.id===frame.selected, id: p.id, role:p.role, text: attack ? p.label || p.role : p.role,
+      attack, selected: frame.defenderFocus ? !attack&&p.id===frame.defenderFocus : attack&&p.id===frame.selected, id: p.id, role:p.role, text: frame.unitLabels?.[p.id] ?? (attack ? p.label || p.role : p.role),
       feet, head, priority: attack ? p.id === frame.selected ? 3 : 2 : frame.defenderFocus===p.id ? 4 : 1,
     }];
   });
@@ -277,7 +278,7 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
       ctx.lineWidth=1.4;ctx.strokeStyle=l.selected?'#ffdf71':'#ffb4a5';
       ctx.beginPath();ctx.moveTo(above.x,l.head.y);ctx.lineTo(box.x,box.y);ctx.stroke();
     }
-    if (l.attack) hits.unshift({ ...box, id: l.id });
+    if (l.attack || frame.pickDefenders) hits.unshift({ ...box, id: l.id, defender:!l.attack });
     ctx.beginPath();
     ctx.roundRect(box.x - w / 2, box.y - h / 2, w, h, 5);
     ctx.fillStyle = l.selected ? '#ffd059' : l.attack ? '#0d2543' : '#551d2b';

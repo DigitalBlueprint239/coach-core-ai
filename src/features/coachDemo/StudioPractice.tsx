@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 import {clockText,stations,type Day} from './practice';
 import {ENGINE,coverName} from '../playbook2/v4/executionStudy';
 import {cameraNames} from '../playbook2/v4/studio';
-import {approve,card,eligible,group,lessonReference,ready,statusOf,type Moment} from './studioLesson';
+import {approve,card,eligible,familySummary,group,lessonReference,ready,statusOf,type Moment} from './studioLesson';
 import {AnswerCheck} from '../playbook2/v4/AnswerCheck';
 import {PlayStamp} from '../playbook2/v4/PlayStamp';
 import {useInstall} from '../playbook2/v4/useInstall';
@@ -16,7 +16,8 @@ export function StudioPractice({rows,save,day,review,preview}:{rows:Moment[];sav
   const [index,choose]=useState(0),[remove,confirm]=useState(false);
   const m=rows[index]??rows[0];
   if(!m)return null;
-  const warning=statusOf(m)||(!lessonReference(m)?'Review the install before sharing this check.':'');
+  const ref=lessonReference(m);
+  const warning=statusOf(m)||(!ref?'Coach Choice Needed · Review the assignment and complete the rep before sharing.':'');
   const roster=eligible(m.position),name=roster.find(p=>p[0]===m.recipient)?.[1];
   const change=(next:Moment)=>save(rows.map(r=>r===m?next:r));
   const start=clockText(day.mins.slice(0,m.period).reduce((a,b)=>a+b,0));
@@ -40,10 +41,11 @@ export function StudioPractice({rows,save,day,review,preview}:{rows:Moment[];sav
     <label>Teaching objective<input maxLength={180} readOnly={m.approved} value={m.objective} onChange={e=>change({...m,objective:e.target.value})}/></label>
     <label>Question for {name}<input maxLength={180} readOnly={m.approved} value={m.question} onChange={e=>change({...m,question:e.target.value})}/></label>
     <p><b>Answer shown to player</b> · {m.job}</p>
+    <p><b>Family summary after approval</b> · {familySummary(m)}</p>
     <div className="hub-line">
       <button disabled={m.engine!==ENGINE} onClick={()=>review(m)}>Review moment</button>
       {m.approved?<><button onClick={()=>change({...m,approved:false})}>Withdraw lesson</button>
-        <button className="hub-primary" disabled={!lessonReference(m)} onClick={()=>preview(m.recipient)}>View as {name}</button></>:
+        <button className="hub-primary" disabled={!ref} onClick={()=>preview(m.recipient)}>View as {name}</button></>:
         <button className="hub-primary" disabled={!ready(m)||!!warning} onClick={()=>change(approve(m,'Coach'))}>Approve lesson for {name}</button>}
     </div>
     <details><summary>Staff observations and removal</summary>

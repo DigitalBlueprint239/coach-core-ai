@@ -3,7 +3,7 @@ import {
   DirectionalLight, InstancedMesh, Mesh, PerspectiveCamera,
   Scene, SkinnedMesh, WebGLRenderer, PCFShadowMap,
 } from 'three';
-import { annotate, makeTrails, pick } from './annotations';
+import { annotate, makeTrails, pickHit } from './annotations';
 import { makeField, lightField } from './field';
 import { resetDetailSelection } from './playerDetail';
 import { closeLens } from './lens';
@@ -14,7 +14,7 @@ import { loadAthletes, loadDetail } from './athlete';
 import { blend, clamp, eyePlayer, opening, preset, radians, type Frame, type Shot } from './space';
 
 export type FieldSceneProps = Frame & {
-  onSelect(id: string): void;
+  onSelect(id: string, defender?: boolean): void;
   onFailure(): void;
   onReady(): void;
   onPlants?: (times:number[], swing?:SwingWindow)=>void;
@@ -293,8 +293,8 @@ function mount(container: HTMLElement, current: () => FieldSceneProps) {
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.moved && e.type === 'pointerup') {
       const r = canvas.getBoundingClientRect();
-      const id = pick(hits, { x: e.clientX - r.left, y: e.clientY - r.top });
-      if (id) current().onSelect(id);
+      const hit = pickHit(hits, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (hit) current().onSelect(hit.id,hit.defender);
     }
     drag = undefined;
     canvas.style.cursor = 'grab';

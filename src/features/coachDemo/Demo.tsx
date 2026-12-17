@@ -4,7 +4,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {House,ArrowRight,ArrowLeft,BookOpen,CalendarDays,ClipboardCheck,Clapperboard,MapPin,Printer,RotateCcw,UsersRound} from 'lucide-react';
 import type {PlayDocV4} from '../../football-core';
 import type {Pause} from '../playbook2/v4/executionStudy';
-import {card,prepare,restoreMoments,saveMoments,type Moment} from './studioLesson';
+import {card,familyCard,prepare,restoreMoments,saveMoments,type Moment} from './studioLesson';
 import {PlayerMoment,PrintedMoments,StudioPractice} from './StudioPractice';
 import {draftRef,clearDrafts} from './coachDraftStore';
 import {RehearsalDialog} from '../playbook2/v4/RehearsalDialog';
@@ -206,6 +206,13 @@ export function Demo({trial}:{trial?:TrialView}={}){
         </>}
         {(coach||role==='Assistant')&&screen==='Practice'&&<Plan {...teamProps} assistant={role==='Assistant'} rehearse={rehearse} library={()=>choose('Playbook')}/>}
         {(coach||role==='Coordinator')&&screen==='Playbook'&&<Study canEdit={coach&&!trial} {...teamProps} coordinator={role==='Coordinator'} initial="Plays" initialChoice={previewCall?.id} rehearse={rehearse}/>}
+        {role==='Parent'&&!trial&&moments.map((m,i)=>{
+          const family=familyCard(m,role,day.selected);
+          return family&&<section className="moment" aria-label="Approved family summary" key={i}>
+            <small>Coach approved · {family.position} · Rev {family.revision}</small>
+            <h2>{family.title}</h2><p>{family.summary}</p>
+          </section>;
+        })}
         {role==='Parent'&&<Family day={{...day,familyPrompt:a.shared?topics[a.rep].home:undefined}}
           change={d=>change({...d,familyPrompt:undefined})}/>}
         {role==='Player'&&!trial&&moments.map((m,i)=>{

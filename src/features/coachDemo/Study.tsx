@@ -1,3 +1,7 @@
+import {allFilmJobs} from '../../football-core/filmJobs';
+import {FilmBoard} from '../playbook2/v4/FilmBoard';
+import {kindFor} from '../../football-core/filmInstall';
+import {demoRead} from './rehearsal';
 import { FIELD_PROFILES } from '../../football-core/playDocumentV4';
 import { setBall } from '../../football-core/playEditsV4';
 import { HashPicker, SplitNote } from '../playbook2/v4/StaffPanel';
@@ -59,11 +63,18 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
   const mirrorSpot=(h:PlayDocV4['ball']['hash'])=>!flip||h==='middle'?h:h==='left'?'right':'left';
   const hash=mirrorSpot(spot);
   const live=useMemo(()=>look&&setBall(look.play,hash),[look,hash]);
+  const alternate=useMemo(()=>{
+    if(!live||!kindFor(live))return;
+    const partner=plays.find(p=>p.id===(kindFor(live)==='slant-flat'?'inside-zone@1':'slant-flat'));
+    const play=partner&&practicePlay(partner,flip);
+    return play&&setBall(play,hash);
+  },[live,flip,hash]);
   const install=useInstall(live);
-  const question=install?.paused('player-check')?undefined:look?.read.question;
   const projected=install?.projected;
   const held=install?.paused('3d');
   const model=useMemo(()=>projected&&!held?resolveLivePlay(projected):undefined,[projected,held]);
+  const question=install?.paused('player-check')||model?.pass?.heldReason?undefined:
+    projected?.installPolicy?demoRead(projected)?.question:look?.read.question;
   const cursor=phase*(model?.duration??0);
   const sample=useMemo(()=>model?.sample(cursor),[cursor,model]);
   const moving=sample?.positions;
@@ -75,7 +86,7 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
   };
   const {name,field,routes}=useMemo(()=>{
     const drawing=chalkboard(formation,call,flip);
-    if(!live||hash==='middle')return drawing;
+    if(!live||(hash==='middle'&&!projected?.installPolicy))return drawing;
     const offsets=new Map<string,number>();
     const positions=drawing.field.map(p=>{
       const at=live.players.find(a=>a.role===p.role)?.at;
@@ -83,10 +94,18 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
       offsets.set(p.role,at.x-p.x);
       return {...p,x:at.x,y:at.y};
     });
+    if(projected?.installPolicy?.kind==='slant-flat'&&model?.routes.length){
+      const routes=model.routes.flatMap(track=>{
+        const role=live.players.find(p=>p.id===track.playerId)?.role;
+        const template=drawing.routes.find(r=>r.role===role)??drawing.routes[0];
+        return role&&template?[{...template,role,points:track.path}]:[];
+      });
+      return {...drawing,field:positions,routes};
+    }
     return {...drawing,field:positions,routes:drawing.routes.map(r=>({...r,points:r.points.map(pt=>({
       ...pt,x:pt.x+(offsets.get(r.role)??0),
     }))}))};
-  },[formation,call,flip,live,hash]);
+  },[formation,call,flip,live,hash,model,projected]);
   const [zoomed,enlarge]=useState(false);
   const board=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -120,6 +139,7 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
     </div>}
     {fixed===undefined&&live&&canEdit&&<div className="pb-hash">
       <label htmlFor={id+'-spot'}>Ball spot <HashPicker id={id+'-spot'} play={live} edit={fn=>{run(false);seek(0);place(mirrorSpot(fn(live).ball.hash));}}/></label>
+      {kindFor(live)&&<FilmBoard play={live} alternate={alternate}/>}
       <SplitNote play={live}/>
       {(hash!=='middle'||coverage!=='cover-3')&&<small>Team installs use the base call. Choose Edit a copy to save this spot and defense.</small>}
     </div>}
@@ -180,6 +200,11 @@ export function Diagram({formation,call,rehearse,canEdit,fixed,orientation,onMir
         return <div key={player.id}><dt>{player.role}</dt><dd><strong>{job?.title??'Review job'}</strong>
           {job?.detail&&job.detail!==job.title&&<span>{job.detail}</span>}</dd></div>;
       })}</dl>
+    </details>}
+    {projected&&model&&projected.defense&&<details className="pb-notes pb-jobs">
+      <summary>All 11 defensive assignments</summary>
+      <dl>{allFilmJobs(projected,model).filter(row=>row.side==='defense').map(r=>
+        <div key={r.id}><dt>{r.label}</dt><dd><strong>{r.job}</strong><span>{r.first} {r.next}</span></dd></div>)}</dl>
     </details>}
     <details className="pb-notes">
       <summary>{fixed===undefined&&look?'Defense and play details · '+look.name:'Alignment and paths in yards'}</summary>

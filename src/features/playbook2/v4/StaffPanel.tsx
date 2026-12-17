@@ -1,3 +1,6 @@
+import {PositionCue} from './PositionCue';
+import {FilmBoard} from './FilmBoard';
+import {FilmRules} from './FilmRules';
 import React, { useContext, useId, useState } from 'react';
 import type { PlayDocV4 } from '../../../football-core/playDocumentV4';
 import { jurisdictionOptions, setJerseyNumber, setJurisdiction, setMotionTiming } from '../../../football-core/profileEdits';
@@ -216,6 +219,9 @@ export function StaffPanel({play,edit}:Props) {
       }
       return <Timing key={a.playerId+JSON.stringify(a.timing)} play={play} edit={edit} playerId={a.playerId} timing={a.timing}/>;
     })}
+    <FilmRules play={play} edit={edit}/>
+    <FilmBoard play={play} edit={edit}/>
+    <PositionCue play={play} edit={edit}/>
     <StaffTools key={play.teamId+'|'+play.ruleProfileId} {...{play,edit,book}}/>
   </details>;
 }
