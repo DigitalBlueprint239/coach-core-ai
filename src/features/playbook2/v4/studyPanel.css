@@ -1,0 +1,27 @@
+.ccr .study-panel {display:block;background:#101e30}
+.ccr .study-panel section {padding:15px 17px}
+.ccr .study-panel :is(select,label){display:block;width:100%;min-width:0}
+.ccr .study-panel label {color:#def1ff;font-size:14px;font-weight:650}
+.ccr .study-panel select {margin-top:6px;font-size:15px;background:#192d45}
+.ccr .study-panel .ccr-kicker {margin:16px 0 6px}
+.ccr .study-panel .study-status {color:#82e9da;font-weight:bold}
+.ccr .study-panel :is(button,details) {margin:12px 6px 0 0}
+.ccr .study-panel summary {color:#b3d9ff;cursor:pointer;padding-block:10px}
+.ccr .study-panel b {color:#fff}
+.ccr .study-alternate {position:relative;aspect-ratio:1.8;margin:14px 0;border:1px solid #487397;border-radius:9px;overflow:hidden}
+.ccr .study-alternate .ccr-sheet {border:0}
+.ccr .study-modes button {padding-inline:12px}
+@media(min-width:960px){
+  .ccr .ccr-layout.study-compare {grid-template-columns:minmax(0,1fr) clamp(360px,39vw,700px)}
+}
+@media(max-width:959px){
+  .ccr .study-panel {display:grid;grid-template-columns:1fr 1fr}
+  .ccr .study-display {grid-column:1/-1}
+}
+@media(max-width:630px){
+  .ccr .study-panel {display:block}
+  .ccr.ccr-simple .ccr-top {gap:5px}
+  .ccr.ccr-simple .ccr-top button {font-size:13px;padding-inline:7px}
+  .ccr.ccr-simple .ccr-top select {max-width:100%;flex:auto}
+  .ccr .ccr-head .ccr-title p {font-size:13px}
+}

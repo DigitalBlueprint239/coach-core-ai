@@ -1,16 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { 
-  collection, 
-  doc, 
-  addDoc, 
-  getDoc, 
-  getDocs, 
-  query, 
-  where, 
+import {
+  collection,
+  doc,
+  addDoc,
+  getDoc,
+  arrayRemove,
+  writeBatch,
+  type Query,
+  query,
+  where,
   updateDoc,
-  deleteDoc,
   onSnapshot,
-  serverTimestamp 
+  serverTimestamp
 } from 'firebase/firestore';
 import { db, auth } from '../services/firebase';
 
@@ -21,9 +22,10 @@ export interface Team {
   code: string;
   ownerId: string;
   memberIds: string[];
-  memberDetails: TeamMember[];
-  createdAt: Date;
-  updatedAt: Date;
+  memberDetails?: TeamMember[];
+  archived?: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface TeamMember {
@@ -36,6 +38,8 @@ export interface TeamMember {
 interface TeamContextType {
   currentTeam: Team | null;
   userTeams: Team[];
+  archivedTeams: Team[];
+  setTeamArchived: (teamId: string, archived: boolean) => Promise<void>;
   loading: boolean;
   error: string | null;
   createTeam: (name: string) => Promise<string>;
@@ -78,251 +82,222 @@ export function generateTeamCode(): string {
  */
 export const TEAM_JOIN_ENABLED = false;
 
+export class CoachApprovalError extends Error {}
+
+function savedSelection(uid: string): string | null {
+  try {
+    return localStorage.getItem(`cc:currentTeam:${uid}`);
+  } catch {
+    return null;
+  }
+}
+
 export const TeamProvider: React.FC<TeamProviderProps> = ({ children }) => {
-  const [currentTeam, setCurrentTeam] = useState<Team | null>(null);
+  const uid = auth.currentUser?.uid ?? null;
+  return <TeamSession key={uid ? `user:${uid}` : 'signed-out'} uid={uid}>{children}</TeamSession>;
+};
+
+const TeamSession: React.FC<TeamProviderProps & { uid: string | null }> = ({ uid, children }) => {
   const [userTeams, setUserTeams] = useState<Team[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [archivedTeams, setArchivedTeams] = useState<Team[]>([]);
+  const [selectedId, setSelectedId] = useState(() => uid ? savedSelection(uid) : null);
+  const [loading, setLoading] = useState(!!uid);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  // A saved preference never supplies team data or access. Membership and owner changes
+  // take effect on the same render as the new list, even when the id didn't change.
+  const currentTeam = userTeams.find(team => team.id === selectedId) ?? null;
+
+  function requireUser() {
+    const user = auth.currentUser;
+    if (!user || user.uid !== uid) throw new Error('User must be authenticated');
+    return user;
+  }
+
+  useEffect(() => {
+    if (!uid || loading || accessError) return;
+    try {
+      const key = `cc:currentTeam:${uid}`;
+      if (selectedId) localStorage.setItem(key, selectedId);
+      else localStorage.removeItem(key);
+    } catch {
+      // A storage restriction only prevents remembering the selection on the next visit.
+    }
+  }, [uid, loading, accessError, selectedId]);
 
   // Create a new team
   const createTeam = async (name: string): Promise<string> => {
-    try {
-      setError(null);
-      const user = auth.currentUser;
-      if (!user) throw new Error('User must be authenticated');
+    const user = requireUser();
 
-      // Security rules don't let a coach search other coaches' teams, so uniqueness isn't checked by query:
-      // 8 characters from a 32-character alphabet (about 1 in a trillion per pair) makes a clash negligible.
-      const code = generateTeamCode();
-
-      const teamData = {
-        name,
-        code,
-        ownerId: user.uid,
-        memberIds: [user.uid],
-        memberDetails: [{
-          id: user.uid,
-          email: user.email || '',
-          role: 'owner' as const,
-          joinedAt: new Date()
-        }],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-
-      const docRef = await addDoc(collection(db, 'teams'), teamData);
-      return docRef.id;
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to create team';
-      setError(errorMessage);
-      throw err;
+    await user.reload();
+    requireUser();
+    const { claims } = await user.getIdTokenResult(true);
+    requireUser();
+    if (claims.email_verified !== true) {
+      throw new CoachApprovalError('Verify your email and ask your administrator for coach approval before creating a team.');
     }
+    if (claims.coachApproved !== true) {
+      throw new CoachApprovalError('Your email is verified. Ask your program administrator for coach approval, then try again.');
+    }
+
+    // Security rules don't let a coach search other coaches' teams, so uniqueness isn't checked by query:
+    // 8 characters from a 32-character alphabet (about 1 in a trillion per pair) makes a clash negligible.
+    const code = generateTeamCode();
+
+    const teamData = {
+      name,
+      code,
+      ownerId: user.uid,
+      memberIds: [user.uid],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+
+    const docRef = await addDoc(collection(db, 'teams'), teamData);
+    requireUser();
+    setSelectedId(docRef.id);
+    return docRef.id;
   };
 
-  // Join a team using a code
-  const joinTeam = async (code: string): Promise<void> => {
-    try {
-      setError(null);
-      const user = auth.currentUser;
-      if (!user) throw new Error('User must be authenticated');
-
-      // Find team by code
-      const teamQuery = query(collection(db, 'teams'), where('code', '==', code));
-      const teamSnapshot = await getDocs(teamQuery);
-      
-      if (teamSnapshot.empty) {
-        throw new Error('Invalid team code');
-      }
-
-      const teamDoc = teamSnapshot.docs[0];
-      const teamData = teamDoc.data() as Team;
-      const teamId = teamDoc.id;
-
-      // Check if user is already a member
-      const isAlreadyMember = teamData.memberIds.includes(user.uid);
-      if (isAlreadyMember) {
-        throw new Error('You are already a member of this team');
-      }
-
-      // Add user to team
-      const newMember: TeamMember = {
-        id: user.uid,
-        email: user.email || '',
-        role: 'member',
-        joinedAt: new Date()
-      };
-
-      const updatedMemberIds = [...teamData.memberIds, user.uid];
-      const updatedMemberDetails = [...teamData.memberDetails, newMember];
-      await updateDoc(doc(db, 'teams', teamId), {
-        memberIds: updatedMemberIds,
-        memberDetails: updatedMemberDetails,
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to join team';
-      setError(errorMessage);
-      throw err;
-    }
-  };
+  // No client can search private teams or enroll itself.
+  const joinTeam = async () => { throw new Error('Joining by code is unavailable'); };
 
   // Switch to a different team
   const switchTeam = (teamId: string) => {
-    const team = userTeams.find(t => t.id === teamId);
-    if (team) {
-      setCurrentTeam(team);
-      localStorage.setItem('currentTeamId', teamId);
-    }
+    if (userTeams.some(team => team.id === teamId)) setSelectedId(teamId);
   };
 
-  // Leave a team
-  const leaveTeam = async (teamId: string): Promise<void> => {
-    try {
-      setError(null);
-      const user = auth.currentUser;
-      if (!user) throw new Error('User must be authenticated');
+  // The server checks the exact removal and the index deletion together. A member
+  // must never fetch the full team to perform this operation.
+  const leaveTeam = async (teamId: string) => {
+    const user = requireUser();
+    const team = userTeams.find(t => t.id === teamId);
+    if (!team || team.ownerId === user.uid) throw new Error('Only a non-owner member can leave the team.');
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'teams', teamId), { memberIds: arrayRemove(user.uid) });
+    batch.delete(doc(db, 'teamMemberships', user.uid, 'entries', teamId));
+    await batch.commit();
+  };
 
-      const teamDoc = await getDoc(doc(db, 'teams', teamId));
-      if (!teamDoc.exists()) {
-        throw new Error('Team not found');
-      }
-
-      const teamData = teamDoc.data() as Team;
-      const updatedMemberIds = teamData.memberIds.filter(id => id !== user.uid);
-      const updatedMemberDetails = teamData.memberDetails.filter(member => member.id !== user.uid);
-
-      if (updatedMemberIds.length === 0) {
-        // If no members left, delete the team
-        await deleteDoc(doc(db, 'teams', teamId));
-      } else {
-        // Update team with remaining members
-        await updateDoc(doc(db, 'teams', teamId), {
-          memberIds: updatedMemberIds,
-          memberDetails: updatedMemberDetails,
-          updatedAt: serverTimestamp()
-        });
-      }
-
-      // If leaving current team, switch to first available team
-      if (currentTeam?.id === teamId) {
-        const remainingTeams = userTeams.filter(t => t.id !== teamId);
-        if (remainingTeams.length > 0) {
-          switchTeam(remainingTeams[0].id);
-        } else {
-          setCurrentTeam(null);
-          localStorage.removeItem('currentTeamId');
-        }
-      }
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to leave team';
-      setError(errorMessage);
-      throw err;
-    }
+  const setTeamArchived = async (teamId: string, archived: boolean) => {
+    const user = requireUser();
+    const team = (archived ? userTeams : archivedTeams).find(t => t.id === teamId);
+    if (!team || team.ownerId !== user.uid) throw new Error('Only the team owner can change archive status.');
+    await updateDoc(doc(db, 'teams', teamId), { archived, updatedAt: serverTimestamp() });
   };
 
   // Update team member
   const updateTeamMember = async (teamId: string, memberId: string, updates: Partial<TeamMember>): Promise<void> => {
-    try {
-      setError(null);
-      const teamDoc = await getDoc(doc(db, 'teams', teamId));
-      if (!teamDoc.exists()) {
-        throw new Error('Team not found');
-      }
-
-      const teamData = teamDoc.data() as Team;
-      const updatedMemberDetails = teamData.memberDetails.map(member => 
-        member.id === memberId ? { ...member, ...updates } : member
-      );
-
-      await updateDoc(doc(db, 'teams', teamId), {
-        memberDetails: updatedMemberDetails,
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to update team member';
-      setError(errorMessage);
-      throw err;
+    requireUser();
+    const teamDoc = await getDoc(doc(db, 'teams', teamId));
+    if (!teamDoc.exists()) {
+      throw new Error('Team not found');
     }
+
+    const teamData = teamDoc.data() as Team;
+    if (teamData.ownerId !== requireUser().uid) throw new Error('Only the owner can update members');
+    if (!teamData.memberIds.includes(memberId)) throw new Error('Membership is no longer active');
+    const updatedMemberDetails = (teamData.memberDetails ?? []).map(member =>
+      member.id === memberId ? { ...member, ...updates } : member
+    );
+
+    await updateDoc(doc(db, 'teams', teamId), {
+      memberDetails: updatedMemberDetails,
+      updatedAt: serverTimestamp()
+    });
   };
 
   // Remove team member
   const removeTeamMember = async (teamId: string, memberId: string): Promise<void> => {
-    try {
-      setError(null);
-      const teamDoc = await getDoc(doc(db, 'teams', teamId));
-      if (!teamDoc.exists()) {
-        throw new Error('Team not found');
-      }
-
-      const teamData = teamDoc.data() as Team;
-      const updatedMemberIds = teamData.memberIds.filter(id => id !== memberId);
-      const updatedMemberDetails = teamData.memberDetails.filter(member => member.id !== memberId);
-
-      if (updatedMemberIds.length === 0) {
-        // If no members left, delete the team
-        await deleteDoc(doc(db, 'teams', teamId));
-      } else {
-        // Update team with remaining members
-        await updateDoc(doc(db, 'teams', teamId), {
-          memberIds: updatedMemberIds,
-          memberDetails: updatedMemberDetails,
-          updatedAt: serverTimestamp()
-        });
-      }
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to remove team member';
-      setError(errorMessage);
-      throw err;
+    requireUser();
+    const teamDoc = await getDoc(doc(db, 'teams', teamId));
+    if (!teamDoc.exists()) {
+      throw new Error('Team not found');
     }
+
+    const teamData = teamDoc.data() as Team;
+    if (teamData.ownerId !== requireUser().uid) throw new Error('Only the owner can remove members');
+    if (teamData.ownerId === memberId) throw new Error('The owner cannot be removed');
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'teams', teamId), {
+      memberIds: arrayRemove(memberId),
+      memberDetails: (teamData.memberDetails ?? []).filter(member => member.id !== memberId),
+      updatedAt: serverTimestamp()
+    });
+    batch.delete(doc(db, 'teamMemberships', memberId, 'entries', teamId));
+    await batch.commit();
   };
 
   // Load user's teams
   useEffect(() => {
-    const user = auth.currentUser;
-    if (!user) {
+    if (!uid) return;
+    let active = true;
+    const confirmed = new Map<'owned' | 'member', Map<string, Team>>();
+    function fail() {
+      if (!active || auth.currentUser?.uid !== uid) return;
+      active = false;
+      setUserTeams([]);
+      setArchivedTeams([]);
+      setSelectedId(null);
+      setAccessError('Could not verify team access. Reload to try again.');
       setLoading(false);
-      return;
     }
 
-    const unsubscribe = onSnapshot(
-      query(collection(db, 'teams'), where('memberIds', 'array-contains', user.uid)),
-      (snapshot) => {
-        const teams: Team[] = [];
-        snapshot.forEach((doc) => {
-          teams.push({ id: doc.id, ...doc.data() } as Team);
-        });
-        setUserTeams(teams);
-
-        // Set current team if not already set
-        if (!currentTeam && teams.length > 0) {
-          const savedTeamId = localStorage.getItem('currentTeamId');
-          const teamToSet = savedTeamId 
-            ? teams.find(t => t.id === savedTeamId) 
-            : teams[0];
-          
-          if (teamToSet) {
-            setCurrentTeam(teamToSet);
-            localStorage.setItem('currentTeamId', teamToSet.id);
+    const watch = (source: 'owned' | 'member', target: Query) => onSnapshot(
+      target, { includeMetadataChanges: true }, snapshot => {
+        if (!active || auth.currentUser?.uid !== uid) return;
+        if (snapshot.metadata.fromCache) {
+          if (!confirmed.has(source)) {
+            setAccessError('Waiting for the server to verify team access. Reconnect if offline.');
+            setLoading(false);
           }
+          return;
         }
 
+        const next = new Map<string, Team>();
+        for (const entry of snapshot.docs) {
+          if (entry.metadata.hasPendingWrites) {
+            const previous = confirmed.get(source)?.get(entry.id);
+            if (previous) next.set(entry.id, previous);
+            continue;
+          }
+          const row = entry.data();
+          if (source === 'owned') {
+            if (row.ownerId !== uid || !Array.isArray(row.memberIds) || !row.memberIds.includes(uid)) continue;
+            next.set(entry.id, { ...row, id: entry.id } as Team);
+          } else if (typeof row.ownerId === 'string' && row.ownerId !== uid && typeof row.name === 'string') {
+            // Whitelist the two fields. A projection can never grant owner status.
+            next.set(entry.id, { id: entry.id, name: row.name, ownerId: row.ownerId, code: '', memberIds: [uid] });
+          }
+        }
+        confirmed.set(source, next);
+        const owned = confirmed.get('owned'), member = confirmed.get('member');
+        if (!owned || !member) return;
+        const teams = [...owned.values()].filter(t => !t.archived)
+          .concat([...member.values()].filter(t => !owned.has(t.id)));
+        setArchivedTeams([...owned.values()].filter(t => t.archived));
+        setUserTeams(teams);
+        setSelectedId(id => teams.some(team => team.id === id) ? id : teams[0]?.id ?? null);
+        setAccessError(null);
         setLoading(false);
-      },
-      (err) => {
-        console.error('Error loading teams:', err);
-        setError('Failed to load teams');
-        setLoading(false);
-      }
+      }, fail
     );
 
-    return () => unsubscribe();
-  }, [currentTeam]);
+    const stopOwned = watch('owned', query(collection(db, 'teams'), where('ownerId', '==', uid)));
+    const stopMember = watch('member', collection(db, 'teamMemberships', uid, 'entries'));
+    return () => {
+      active = false;
+      stopOwned();
+      stopMember();
+    };
+  }, [uid]);
 
   const value: TeamContextType = {
     currentTeam,
     userTeams,
+    archivedTeams,
+    setTeamArchived,
     loading,
-    error,
+    error: accessError,
     createTeam,
     joinTeam,
     switchTeam,
@@ -336,4 +311,4 @@ export const TeamProvider: React.FC<TeamProviderProps> = ({ children }) => {
       {children}
     </TeamContext.Provider>
   );
-}; 
+};

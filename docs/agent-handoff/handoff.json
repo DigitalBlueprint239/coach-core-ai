@@ -1,0 +1,1046 @@
+{
+  "repository": "DigitalBlueprint239/coach-core-ai",
+  "github_repository_id": 1018633922,
+  "visibility": "public",
+  "default_branch": "master",
+  "default_branch_sha": "5fa61dd83cf3554b82b54a3579cbab0c5f1019e5",
+  "application_source_sha": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+  "application_tree": "9973a34d7cacd00f49dfe5de27ffc9da6a730bcf",
+  "documentation_commit_sha": null,
+  "documentation_ref": "refs/heads/handoff/coach-core-v4-studio-20261216",
+  "resolve_documentation_sha": "Read PR #139 head for latest documentation. Pin the returned SHA and validate the application commit separately.",
+  "pull_request": 139,
+  "source_refs": [
+    {
+      "ref": "recovery/coach-core-mvp-2026",
+      "sha": "3f57e5161c0f9e34bf9b23ff7339e839efd0a6b5"
+    },
+    {
+      "ref": "football/checks-playback-v4",
+      "sha": "f92e81344e6aea5a001895227db9bfa65f5687b8"
+    },
+    {
+      "ref": "handoff/coach-core-v4-studio-20261216",
+      "initial_export_sha": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "application_sha": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba"
+    }
+  ],
+  "publication": "draft",
+  "merged": false,
+  "deployed_by_this_work": false,
+  "production_state": null,
+  "demo": {
+    "url": null,
+    "access": "Build locally in a fresh browser profile. No authorized external preview.",
+    "file": "Coach-Core-Team.html",
+    "build_sha256": "620ea649af6a98dea7a6699d685b5d8f62af9eac523a671c4faa39eaa8338ec9",
+    "source_sha": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+    "bytes": 7114149,
+    "routes": [
+      "#play/slant-flat",
+      "#play/inside-zone@1",
+      "#play/smash",
+      "#play/curl-flat",
+      "#play/mesh",
+      "#play/four-verticals",
+      "#play/flood",
+      "#play/stick"
+    ]
+  },
+  "application_ci": [
+    {
+      "name": "Firebase preview link",
+      "result": "success",
+      "run": "https://github.com/DigitalBlueprint239/coach-core-ai/actions/runs/49954538444"
+    },
+    {
+      "name": "Unit tests and build",
+      "result": "success",
+      "run": "https://github.com/DigitalBlueprint239/coach-core-ai/actions/runs/49954538491"
+    },
+    {
+      "name": "Firebase Storage and Firestore Security Checks",
+      "result": "success",
+      "run": "https://github.com/DigitalBlueprint239/coach-core-ai/actions/runs/49954538366"
+    }
+  ],
+  "documentation_ci": null,
+  "exclusions": [
+    "Local commits containing workstation metadata",
+    "Game clips, posters and private film studies",
+    "Private mark, portraits and studio textile source",
+    "College totals pending provider review",
+    "Raw athlete and pilot data, private archives, raw capture, legacy security overlays",
+    "Two local-only synthetic proof screenshots"
+  ],
+  "blockers": [
+    "No approved isolated preview or outside review URL",
+    "Reconcile test-only rules, onboarding, claims, recovery and parallel saves before integration",
+    "Unverified legacy migrations and family permissions",
+    "Private media rights and provider review",
+    "No verified qualified coaching panel or independent novice pilot",
+    "No verified physical handset test or new paired capture",
+    "Defensive motion outliers",
+    "Bash startup denied on local baseline and candidate. Linux application CI succeeded."
+  ],
+  "generated_at_utc": "2026-12-17T02:02:28.795277+00:00",
+  "active_prs": [
+    {
+      "number": 139,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/139",
+      "head": "refs/heads/handoff/coach-core-v4-studio-20261216",
+      "sha": null,
+      "base": "recovery/coach-core-mvp-2026"
+    },
+    {
+      "number": 137,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/137",
+      "head": "football/checks-playback-v4",
+      "sha": "f92e81344e6aea5a001895227db9bfa65f5687b8"
+    },
+    {
+      "number": 136,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/136",
+      "head": "product/team-settings-concurrency",
+      "sha": "40bd26894070230e5bb5a695ae04ce3b160b63eb"
+    },
+    {
+      "number": 135,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/135",
+      "head": "playbook/editor-v4",
+      "sha": "a5333f6570bf564c9307e95c5b80d52f217fccb3"
+    },
+    {
+      "number": 134,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/134",
+      "head": "security/master-dispatch-stubs",
+      "sha": "bbe2dd256b2574bcd2d68b57d3ec303f540b1b63"
+    },
+    {
+      "number": 133,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/133",
+      "head": "product/truthful-onboarding",
+      "sha": "8e80e74728057c8fcd2fc39ce6c5e4749b2eab3f"
+    },
+    {
+      "number": 132,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/132",
+      "head": "playbook/canonical-v4",
+      "sha": "0e0c23aaf9cc216d95e1f2b570c21b03f1aa6b17"
+    },
+    {
+      "number": 131,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/131",
+      "head": "security/production-release-governance",
+      "sha": "212a0978cc544450e47ad76ec7f7bf2aed9cf6db"
+    },
+    {
+      "number": 130,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/130",
+      "head": "security/close-default-master-deployment-paths-2026-11-08",
+      "sha": "21f0762c224ad684d7b8714fa63119887bf4111c"
+    },
+    {
+      "number": 129,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/129"
+    },
+    {
+      "number": 128,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/128",
+      "head": "security/firebase-combined-rules-emulator-candidate-2026-11-07",
+      "sha": "14032b9fa63919a5d0383e3fd4a31a6dad9a1f5c"
+    },
+    {
+      "number": 125,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/125",
+      "head": "security/firebase-staging-isolation-v1",
+      "sha": "b56b2968836deace783bb675c756f6262af5e629"
+    },
+    {
+      "number": 123,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/123",
+      "head": "security/firebase-firestore-publishing-profile-waitlist-v1",
+      "sha": "bf6f764c28d180cb8f2e777d172fa2094e9f3c26"
+    },
+    {
+      "number": 122,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/122",
+      "head": "security/firebase-owner-scoped-storage-v1",
+      "sha": "e0ad25f61591f29afc4c6167db0d566c80f97480"
+    },
+    {
+      "number": 109,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/109"
+    },
+    {
+      "number": 104,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/104"
+    },
+    {
+      "number": 95,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/95",
+      "head": "experiment/cc-sp3d-002-r3f-camera-lift",
+      "sha": "600a4303ed73ff1163285fe71a686e8cbad084b6"
+    },
+    {
+      "number": 94,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/94"
+    },
+    {
+      "number": 92,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/92"
+    },
+    {
+      "number": 91,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/91"
+    },
+    {
+      "number": 90,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/90"
+    },
+    {
+      "number": 89,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/89"
+    },
+    {
+      "number": 88,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/88"
+    },
+    {
+      "number": 87,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/87"
+    },
+    {
+      "number": 86,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/86"
+    },
+    {
+      "number": 85,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/85"
+    },
+    {
+      "number": 84,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/84"
+    },
+    {
+      "number": 83,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/83"
+    },
+    {
+      "number": 82,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/82"
+    },
+    {
+      "number": 81,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/81"
+    },
+    {
+      "number": 80,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/80"
+    },
+    {
+      "number": 79,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/79"
+    },
+    {
+      "number": 78,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/78"
+    },
+    {
+      "number": 77,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/77"
+    },
+    {
+      "number": 76,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/76"
+    },
+    {
+      "number": 75,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/75"
+    },
+    {
+      "number": 74,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/74"
+    },
+    {
+      "number": 73,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/73"
+    },
+    {
+      "number": 72,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/72"
+    },
+    {
+      "number": 71,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/71"
+    },
+    {
+      "number": 70,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/70"
+    },
+    {
+      "number": 69,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/69"
+    },
+    {
+      "number": 68,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/68"
+    },
+    {
+      "number": 67,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/67"
+    },
+    {
+      "number": 66,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/66"
+    },
+    {
+      "number": 64,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/64"
+    },
+    {
+      "number": 63,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/63"
+    },
+    {
+      "number": 62,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/62"
+    },
+    {
+      "number": 61,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/61"
+    },
+    {
+      "number": 60,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/60"
+    },
+    {
+      "number": 59,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/59"
+    },
+    {
+      "number": 57,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/57"
+    },
+    {
+      "number": 56,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/56"
+    },
+    {
+      "number": 55,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/55"
+    },
+    {
+      "number": 54,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/54"
+    },
+    {
+      "number": 53,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/53"
+    },
+    {
+      "number": 52,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/52"
+    },
+    {
+      "number": 51,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/51"
+    },
+    {
+      "number": 49,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/49"
+    },
+    {
+      "number": 47,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/47"
+    },
+    {
+      "number": 45,
+      "draft": true,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/45"
+    },
+    {
+      "number": 42,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/42"
+    },
+    {
+      "number": 40,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/40"
+    },
+    {
+      "number": 37,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/37"
+    },
+    {
+      "number": 34,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/34"
+    },
+    {
+      "number": 32,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/32"
+    },
+    {
+      "number": 30,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/30"
+    },
+    {
+      "number": 29,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/29"
+    },
+    {
+      "number": 28,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/28"
+    },
+    {
+      "number": 27,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/27"
+    },
+    {
+      "number": 26,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/26"
+    },
+    {
+      "number": 24,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/24"
+    },
+    {
+      "number": 23,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/23"
+    },
+    {
+      "number": 22,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/22"
+    },
+    {
+      "number": 20,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/20"
+    },
+    {
+      "number": 19,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/19"
+    },
+    {
+      "number": 18,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/18"
+    },
+    {
+      "number": 17,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/17"
+    },
+    {
+      "number": 16,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/16"
+    },
+    {
+      "number": 15,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/15"
+    },
+    {
+      "number": 14,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/14"
+    },
+    {
+      "number": 13,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/13"
+    },
+    {
+      "number": 12,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/12"
+    },
+    {
+      "number": 10,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/10"
+    },
+    {
+      "number": 9,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/9"
+    },
+    {
+      "number": 8,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/8"
+    },
+    {
+      "number": 6,
+      "draft": false,
+      "url": "https://github.com/DigitalBlueprint239/coach-core-ai/pull/6"
+    }
+  ],
+  "original_local_commits": [
+    "2fdaaee171d5557600821cc27cb7224a16787ef5",
+    "230d5bcd195a5f0316c188d57f7ac873c956e894",
+    "651ca26824fde386b9c42ec2cd2307dda1cd2a8d",
+    "bdef8cd58400c1d93457b10324aa5900457ec081",
+    "58ee71a7aec0d44bdc0036e809dd3d86b85416d5"
+  ],
+  "coverage": {
+    "local_branches": 25,
+    "local_tip_count": 6,
+    "original_worktrees": 1,
+    "remote_heads_before_export": 201,
+    "changed_tracked": 76,
+    "nonignored_untracked": 533,
+    "original_delta_vs_137": 727,
+    "initial_export_paths": 420,
+    "other_codex_sessions": null,
+    "unadvertised_refs": null
+  },
+  "documents": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/COACH_CORE_SHARED_CONTEXT.md",
+    "docs/MVP_7_DAY_SPRINT.md",
+    "docs/research/README.md",
+    "docs/agent-handoff/START_HERE.md",
+    "docs/agent-handoff/CURRENT_STATE.md",
+    "docs/agent-handoff/DEVELOPMENT.md",
+    "docs/agent-handoff/DEMO_ACCESS.md",
+    "docs/agent-handoff/STACK.md",
+    "docs/agent-handoff/INVENTORY.md",
+    "docs/agent-handoff/ASSETS.md",
+    "docs/agent-handoff/evidence/validation.md",
+    "docs/agent-handoff/handoff.json"
+  ],
+  "test_results": [
+    {
+      "id": "ci",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "package inputs only",
+      "command": "npm ci --prefer-offline --no-audit --no-fund",
+      "start_utc": "2026-12-17T01:42:38.0080614Z",
+      "end_utc": "2026-12-17T01:43:20.6282475Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "1,170 packages. Lockfile and package manifest in isolated export directory.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "types0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run typecheck",
+      "start_utc": "2026-12-17T01:44:04.9819183Z",
+      "end_utc": "2026-12-17T01:44:16.3680357Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "tsc --noEmit completed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "lint0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run lint",
+      "start_utc": "2026-12-17T01:44:16.3848627Z",
+      "end_utc": "2026-12-17T01:44:34.5293189Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "ESLint, maximum zero warnings.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "offline0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/live-athletes/build.cjs --team",
+      "start_utc": "2026-12-17T01:44:34.5350383Z",
+      "end_utc": "2026-12-17T01:44:39.0016515Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "7,114,149 bytes. Same SHA-256 as finaldemo.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "smoke0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/team-demo/finishes.cjs",
+      "start_utc": "2026-12-17T01:46:19.7865139Z",
+      "end_utc": "2026-12-17T01:46:44.6401400Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Eight endings and mirrored Cover 2, including narrow viewport.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "editor0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/coaching-studio/editor.cjs",
+      "start_utc": "2026-12-17T01:46:44.6555443Z",
+      "end_utc": "2026-12-17T01:46:53.2525820Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "New play, export/import and stale edit. Selection p8 retained at 1.2 s.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "workflow0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/coaching-studio/workflow.cjs",
+      "start_utc": "2026-12-17T01:46:53.2657941Z",
+      "end_utc": "2026-12-17T01:47:05.2716920Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Inspector, comparison, teaching, support, practice, player, revision and narrow viewport.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "whistle0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/through-whistle/sweep.cjs",
+      "start_utc": "2026-12-17T01:47:05.2854769Z",
+      "end_utc": "2026-12-17T01:47:06.5518673Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "78 cases passed. Minimum separation 0.83 yards.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "joints0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/to-turf/joints.cjs",
+      "start_utc": "2026-12-17T01:47:06.5679936Z",
+      "end_utc": "2026-12-17T01:47:12.1338100Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "78 calls, 70 paired landings, 0 errors.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "movement0",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/movement/locomotion.cjs --all",
+      "start_utc": "2026-12-17T01:47:12.1494133Z",
+      "end_utc": "2026-12-17T01:47:19.4240616Z",
+      "result": "diagnostic",
+      "exit_code": 0,
+      "summary": "60 Hz, 1,716 tracks. Diagnostic completed, no realism threshold. See Current state.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "guard",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node --test scripts/tests/legacy-deploy-disabled.test.mjs",
+      "start_utc": "2026-12-17T01:47:37.9465712Z",
+      "end_utc": "2026-12-17T01:47:38.2056437Z",
+      "result": "blocked",
+      "exit_code": 1,
+      "summary": "3 failed. Bash missing from PATH. Child status null, expected 1.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "build",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run build",
+      "start_utc": "2026-12-17T01:47:38.2286072Z",
+      "end_utc": "2026-12-17T01:48:00.2524885Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "tsc, Vite and postbuild CSS and notices checks passed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "unit",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm test -- --maxWorkers=4",
+      "start_utc": "2026-12-17T01:48:00.2664737Z",
+      "end_utc": "2026-12-17T01:51:12.0354335Z",
+      "result": "fail",
+      "exit_code": 1,
+      "summary": "1,400 passed and 5 failed of 1,405. Player.test.tsx assumed bundled clips. New export regression.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "rules",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run test:rules",
+      "start_utc": "2026-12-17T01:48:25.7976319Z",
+      "end_utc": "2026-12-17T01:49:17.1520584Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "152 passed in two files on local Firestore.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "baseguard",
+      "commit": "f92e81344e6aea5a001895227db9bfa65f5687b8",
+      "scope": "unchanged scripts and test exported from #137",
+      "command": "node --test scripts/tests/legacy-deploy-disabled.test.mjs",
+      "start_utc": "2026-12-17T01:49:04.4430272Z",
+      "end_utc": "2026-12-17T01:49:05.7359464Z",
+      "result": "blocked",
+      "exit_code": 1,
+      "summary": "3 failed on baseline scripts with Git Bash on PATH. MSYS initialization denied.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "retryguard",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node --test scripts/tests/legacy-deploy-disabled.test.mjs",
+      "start_utc": "2026-12-17T01:49:05.8600620Z",
+      "end_utc": "2026-12-17T01:49:07.2300183Z",
+      "result": "blocked",
+      "exit_code": 1,
+      "summary": "3 failed with Git Bash on PATH. Same denial as baseline.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "storage",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run test:storage",
+      "start_utc": "2026-12-17T01:49:17.1771066Z",
+      "end_utc": "2026-12-17T01:49:42.8632281Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "20 passed on local Storage and Firestore.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "browser",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm run test:browser:v4",
+      "start_utc": "2026-12-17T01:49:42.8793246Z",
+      "end_utc": "2026-12-17T01:51:40.7861537Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "23 browser checkpoints including archives, claims, role isolation, 2D/3D continuity, version pin, restore and loopback only.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "clean",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "npm ci --prefer-offline --no-audit --no-fund",
+      "start_utc": "2026-12-17T01:49:56.6803702Z",
+      "end_utc": "2026-12-17T01:51:02.0421229Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "1,170 packages in fresh checkout.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "demo",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "export tree or clean export checkout",
+      "command": "node docs/evidence/live-athletes/build.cjs --team",
+      "start_utc": "2026-12-17T01:51:02.0547893Z",
+      "end_utc": "2026-12-17T01:51:08.6553856Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Windows CRLF variant, 7,115,071 bytes. See digest comparison below.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "types",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "S with test-only edits in progress, rerun on A",
+      "command": "npm run typecheck",
+      "start_utc": "2026-12-17T01:51:08.6577421Z",
+      "end_utc": "2026-12-17T01:51:24.5530733Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "tsc completed during test-fixture preparation.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "filmtest",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "A test files on S before LF checkout policy",
+      "command": "npm test -- src/features/coachDemo/Player.test.tsx src/features/coachDemo/GameFilm.test.tsx",
+      "start_utc": "2026-12-17T01:51:14.6147637Z",
+      "end_utc": "2026-12-17T01:51:31.2908287Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "12 passed in two files. Synthetic references cover available film, real release configuration covers absence.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "lint",
+      "commit": "c0f665d69ce94280003a941023272e5e96d255b3",
+      "scope": "S with test-only edits in progress, rerun on A",
+      "command": "npm run lint",
+      "start_utc": "2026-12-17T01:51:24.5562292Z",
+      "end_utc": "2026-12-17T01:51:46.6084936Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "ESLint completed during test-fixture preparation.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "unit2",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "A test files on S before LF checkout policy",
+      "command": "npm test -- --maxWorkers=4",
+      "start_utc": "2026-12-17T01:51:31.3154635Z",
+      "end_utc": "2026-12-17T01:54:03.9567375Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "1,409 passed across 145 files. A test files staged before the line-ending policy was added.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finalclean",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "npm ci --prefer-offline --no-audit --no-fund",
+      "start_utc": "2026-12-17T01:53:37.8186776Z",
+      "end_utc": "2026-12-17T01:54:32.9389248Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Clean application checkout, pinned dependencies installed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finalsmoke",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/team-demo/finishes.cjs",
+      "start_utc": "2026-12-17T01:54:25.4137954Z",
+      "end_utc": "2026-12-17T01:54:27.5711232Z",
+      "result": "blocked",
+      "exit_code": 1,
+      "summary": "Started before HTML was written. Chrome ERR_FILE_NOT_FOUND. See repeat.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "device",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/movement/device.cjs --quick",
+      "start_utc": "2026-12-17T01:54:27.6005422Z",
+      "end_utc": "2026-12-17T01:54:28.2071636Z",
+      "result": "blocked",
+      "exit_code": 1,
+      "summary": "Started before HTML was written. Node ENOENT during file stat. See hardware.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "measure",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node scripts/mocap/measure.mjs",
+      "start_utc": "2026-12-17T01:54:28.2329845Z",
+      "end_utc": "2026-12-17T01:54:29.8672312Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Offline capture sampler completed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "notices",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node scripts/third-party-notices.mjs",
+      "start_utc": "2026-12-17T01:54:29.8864449Z",
+      "end_utc": "2026-12-17T01:54:30.2978535Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "THIRD-PARTY-NOTICES.txt verified.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finaldemo",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/live-athletes/build.cjs --team",
+      "start_utc": "2026-12-17T01:54:32.9480203Z",
+      "end_utc": "2026-12-17T01:54:37.5163116Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "7,114,149 bytes. Byte-identical to first offline review build.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finalbuild",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "npm run build",
+      "start_utc": "2026-12-17T01:54:37.5181407Z",
+      "end_utc": "2026-12-17T01:54:59.5431733Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Production build and postbuild checks passed. Nothing deployed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "repeat",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/team-demo/finishes.cjs",
+      "start_utc": "2026-12-17T01:54:55.8355289Z",
+      "end_utc": "2026-12-17T01:55:20.4638899Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Eight endings including Inside Zone and Slant Flat, mirrored read and small viewport. No reported page faults.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finaltypes",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "npm run typecheck",
+      "start_utc": "2026-12-17T01:54:59.5455333Z",
+      "end_utc": "2026-12-17T01:55:14.5393130Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "tsc --noEmit completed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "finallint",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "npm run lint",
+      "start_utc": "2026-12-17T01:55:14.5407417Z",
+      "end_utc": "2026-12-17T01:55:36.0909689Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "ESLint completed with zero allowed warnings.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "hardware",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/movement/device.cjs --quick",
+      "start_utc": "2026-12-17T01:55:20.4757240Z",
+      "end_utc": "2026-12-17T01:56:30.0970683Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Headed desktop Chrome with Intel Arc. Six views and native tab visibility pause. See measurements below.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "all11",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/team-demo/all-eleven.cjs",
+      "start_utc": "2026-12-17T01:56:30.1149473Z",
+      "end_utc": "2026-12-17T01:56:49.0495076Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "QB, line, feet and coach views passed.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "reditor",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/coaching-studio/editor.cjs",
+      "start_utc": "2026-12-17T01:56:49.0520748Z",
+      "end_utc": "2026-12-17T01:56:55.4775731Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "3D, 2D, 3D, selection p8 at 1.2 s, drawing, revision, import and export.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    },
+    {
+      "id": "rworkflow",
+      "commit": "a7c1cf2787b271c62f6993ef017a7c0056c4d1ba",
+      "scope": "clean application checkout",
+      "command": "node docs/evidence/coaching-studio/workflow.cjs",
+      "start_utc": "2026-12-17T01:56:55.4916559Z",
+      "end_utc": "2026-12-17T01:57:07.2014956Z",
+      "result": "pass",
+      "exit_code": 0,
+      "summary": "Inspector, compare, player practice, withdrawal and reset passed. 390px is a viewport check.",
+      "log": "docs/agent-handoff/evidence/validation.md"
+    }
+  ]
+}

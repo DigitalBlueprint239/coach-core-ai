@@ -1,0 +1,54 @@
+.pro-call .pro-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  align-items: end;
+  margin-top: .7rem;
+}
+.pro-call .pro-settings label {
+  display: grid;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: .25rem;
+  font-size: .8rem;
+  font-weight: 650;
+}
+.pro-call .pro-settings .pb2-select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.pro-call .pb2-btn { min-height: 44px; }
+.pro-call .pro-front {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+  gap: .4rem;
+  margin-top: .55rem;
+}
+.pro-call .pro-front > * {
+  text-align: left;
+  padding: .4rem .55rem;
+  border-radius: 8px;
+  border: 1px solid #cfdded;
+  color: var(--pb-sheet);
+  background: #f2f7fd;
+  font-weight: 550;
+  font-size: .82rem;
+}
+.pro-call .pro-front > button { cursor: pointer; }
+.pro-call .pro-front b { display: block; font-weight: 800; }
+.pro-call .pro-front > button:hover { border-color: var(--pb-sheet); }
+.pro-call .pro-warning, .pro-call .pro-detail, .pro-call .pro-preview {
+  margin: .55rem 0 0;
+  color: var(--pb-sheet);
+  font-size: .87rem;
+  font-weight: 650;
+}
+.pro-call .pro-warning { color: #874008; }
+.pro-call .pro-note { color: var(--pb-ink-2); font-size: .8rem; margin: .5rem 0 0; }
+@media (max-width: 540px) {
+  .pro-call .pro-settings label { flex-basis: 8rem; }
+  .pro-call .pro-settings > button { flex: 1 1 100%; }
+  .pro-call .pro-front { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

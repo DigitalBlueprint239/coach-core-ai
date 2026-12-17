@@ -1,0 +1,70 @@
+@media screen {
+  .film-sources{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:5px;
+    border:1px solid var(--line);border-radius:12px;margin-bottom:18px;background:white;
+  }
+  .hub.simple>main .film-sources button{border:1px solid transparent;font-size:15px;padding:10px 6px;transition-property:border-color}
+  .hub.simple>main .film-sources button[aria-pressed=true] svg{color:var(--cc-teal)}
+  .film-shelf{overflow-wrap:anywhere}
+  .hub.simple>main .film-local{margin-bottom:14px;font-size:14px;color:var(--muted)}
+  .film-local svg{margin-right:5px;color:var(--cc-link)}
+  .film-empty,.film-index,.film-viewer,.film-editor{
+    background:white;border:1px solid var(--line);border-radius:12px;padding:clamp(14px,2vw,24px);min-width:0;
+  }
+  .film-empty{display:grid;justify-items:center;gap:12px;padding-block:clamp(28px,6vw,72px);text-align:center}
+  .film-empty>svg{width:36px;height:36px;color:var(--cc-link)}
+  .hub.simple>main .film-empty p{max-width:40ch}
+  .hub.simple>main .film-empty button{margin-top:6px;min-width:150px;font-size:16px}
+  .film-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,31%);gap:16px;align-items:start}
+  .film-index,.film-viewer,.film-editor{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+  .film-editor{max-width:580px;margin:auto;gap:20px}
+  .film-editor label,.film-index label{display:grid;gap:5px;grid-template-columns:minmax(0,1fr);font-size:15px}
+  .hub.simple>main .film-shelf :is(input,select){
+    min-width:0;width:100%;font-size:16px;font-weight:450;border-color:#7e909f;padding-inline:10px;background:white;
+  }
+  .hub.simple>main .film-shelf small{font-size:14px;font-weight:450;margin-top:3px}
+  .film-editor input::file-selector-button{
+    font:inherit;font-weight:550;color:var(--cc-link);background:#e4f5f3;border:none;
+    border-radius:5px;padding:7px 10px;cursor:pointer;margin-right:10px;
+  }
+  .hub.simple>main .film-shelf [role=alert]{color:#972e17}
+  .hub.simple>main .film-editor h2:focus,.hub.simple>main #film-title:focus{outline:none}
+  .film-results{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:56vh;overflow:auto;padding:6px;margin:-6px}
+  .hub.simple>main .film-results button:not(.hub-link){display:block;overflow-wrap:anywhere;text-align:left;padding:12px;font-size:16px}
+  .hub.simple>main .film-results button[aria-pressed=true]{background:#e4f5f3;color:var(--cc-navy);border-color:var(--cc-link)}
+  .hub.simple>main .film-results button[aria-pressed=true] small{color:#31565e}
+  .film-viewer video{width:100%;aspect-ratio:16/9;max-height:58vh;background:var(--cc-black);border-radius:8px;display:block}
+  .film-viewer video:fullscreen{height:100%;max-height:none;border-radius:0}
+  .film-viewer>.hub-link{justify-self:start}
+  .film-viewer>.hub-line>div{min-width:0}
+  .film-transport{display:flex;gap:8px;flex-wrap:wrap}
+  .hub.simple>main .film-transport button{transition-property:border-color}
+  .film-transport .hub-primary{margin-left:auto}
+  .film-marks{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:12px}
+  .film-marks>.hub-line{gap:0 8px}
+  .hub.simple>main .film-marks h3{margin:0}
+  .film-mark{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:8px;align-items:start}
+  .film-mark textarea{width:100%;min-height:44px;field-sizing:content;resize:vertical;font:inherit;border:1px solid #7e909f;border-radius:8px;padding:9px}
+  .hub.simple>main .film-mark button{font-variant-numeric:tabular-nums;padding-inline:9px}
+  @media(max-width:900px){
+    .film-workspace{grid-template-columns:minmax(0,1fr)}
+    .hub.simple>main .film-sources button{font-size:14px}
+  }
+  @media(max-width:720px){
+    .film-sources{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-bottom:12px}
+    .hub.simple>main .film-sources button{justify-content:start;padding-inline:9px}
+    .film-viewer{gap:10px}
+    .film-viewer>.hub-line{gap:0 10px}
+  }
+  @media(max-width:540px){
+    .film-transport{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .hub.simple>main .film-transport button{margin:0;padding-inline:4px}
+  }
+  @media(max-width:480px){
+    .hub.simple>main .film-sources button{font-size:clamp(13px,3.8vw,15px);padding-inline:4px;gap:5px}
+    .hub.simple>main .film-sources button svg{width:16px}
+  }
+}
+@media print {
+  .film-sources,.film-shelf{display:none}
+}

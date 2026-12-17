@@ -87,7 +87,8 @@ const PlaybookScreen: React.FC<PlaybookScreenProps> = ({ onPlanPractice }) => {
       </div>
     );
   }
-  return <PlaybookWorkspace key={currentTeam.id} teamId={currentTeam.id} uid={user.uid} onPlanPractice={onPlanPractice} />;
+  if (currentTeam.ownerId !== user.uid) return <p role="alert">Only the team owner can open this playbook.</p>;
+  return <PlaybookWorkspace key={JSON.stringify([user.uid, currentTeam.id])} teamId={currentTeam.id} uid={user.uid} onPlanPractice={onPlanPractice} />;
 };
 
 type View = 'sheet' | 'library' | 'terminology' | 'canonical';
@@ -122,7 +123,8 @@ const PlaybookWorkspace: React.FC<{ teamId: string; uid: string; onPlanPractice?
   /** The play being edited before "New formation", restored (still unsaved if it was) after the formation. */
   const parked = useRef<{ play: PlayV2; dirty: boolean } | null>(null);
 
-  const { restorable, discard, clear, offer } = useAutosave(`pb2:draft:${teamId}`, editor.play, editor.dirty);
+  // Old team-only drafts have no authenticated owner. Leave the originals untouched.
+  const { restorable, discard, clear, offer } = useAutosave(`pb2:owner-draft:${encodeURIComponent(uid)}:${encodeURIComponent(teamId)}`, editor.play, editor.dirty);
   const { play, problems, dirty } = editor;
   const runSide = insideZoneSide(play.tags);
   const currentPlay = useRef(play);

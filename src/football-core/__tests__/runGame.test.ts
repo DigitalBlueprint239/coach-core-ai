@@ -60,6 +60,69 @@ describe('Inside Zone to the strong side vs 4-3 Over (Doubles)', () => {
 });
 
 describe('what the engine refuses to guess', () => {
+  it('rejects swapped guard positions and duplicate line roles before assigning a side', () => {
+    const f = doubles();
+    const left = f.players.find(p => p.role === 'LG')!, right = f.players.find(p => p.role === 'RG')!;
+    [left.at, right.at] = [right.at, left.at];
+    expect(resolveInsideZone(f).status).toBe('unsupported');
+    [left.at, right.at] = [right.at, left.at];
+    f.players.find(p => p.role === 'H')!.role = 'LG';
+    expect(resolveInsideZone(f).status).toBe('unsupported');
+  });
+
+  it('does not treat a safety in the box or duplicate defender role as a scheme target', () => {
+    const f = doubles();
+    const defense = alignDefense('cover-3', f);
+    defense.find(d => d.role === 'FS')!.at = { x: 0, y: 4 };
+    expect(resolveInsideZone(f, 'strong', defense).status).toBe('unsupported');
+    const duplicate = alignDefense('cover-3', f);
+    duplicate.find(d => d.role === 'WILL')!.role = 'MIKE';
+    expect(resolveInsideZone(f, 'strong', duplicate).status).toBe('unsupported');
+  });
+
+  it('does not label an interior tackle as a free backside end in a reordered front', () => {
+    const f = doubles();
+    const defense = alignDefense('cover-3', f);
+    const end = defense.find(d => d.role === 'DE-S')!, tackle = defense.find(d => d.role === 'DT-S')!;
+    [end.at, tackle.at] = [tackle.at, end.at];
+    expect(resolveInsideZone(f, 'weak', defense).status).toBe('unsupported');
+  });
+
+  it('rejects a 4–3 Over label with the strong tackle shifted to the weak side of the ball', () => {
+    const f = doubles();
+    const defense = alignDefense('cover-3', f);
+    defense.find(d => d.role === 'DT-S')!.at.x = -0.25;
+    defense.find(d => d.role === 'NT')!.at.x = -2.45;
+    expect(resolveInsideZone(f, 'weak', defense).status).toBe('unsupported');
+  });
+
+  it('does not present an unresolved first step or an undecided combo release as a recorded event', () => {
+    const { value } = ok('weak');
+    const step = value.timeline.find(t => t.event === 'line-first-step')!;
+    const combo = value.timeline.find(t => t.event === 'combo-climb')!;
+    expect(step.detail).toContain('RT');
+    expect(step.detail).toMatch(/unresolved/i);
+    expect(combo.detail).toMatch(/confirm/i);
+  });
+
+  it('refuses a choice of two first-level targets for one blocker instead of following array order', () => {
+    const f = doubles();
+    const defense = alignDefense('cover-3', f);
+    defense.find(d => d.role === 'DT-S')!.at.x = 4.25;
+    expect(resolveInsideZone(f, 'strong', defense).status).toBe('unsupported');
+    expect(resolveInsideZone(f, 'strong', [...defense].reverse()).status).toBe('unsupported');
+  });
+
+  it('does not assign a linebacker by array order when two are equally close to the combo', () => {
+    const f = doubles();
+    const defense = alignDefense('cover-3', f);
+    defense.find(d => d.role === 'DT-S')!.at.x = 3;
+    defense.find(d => d.role === 'MIKE')!.at.x = 1;
+    defense.find(d => d.role === 'SAM')!.at.x = 5;
+    expect(resolveInsideZone(f, 'strong', defense).status).toBe('unsupported');
+    expect(resolveInsideZone(f, 'strong', [...defense].reverse()).status).toBe('unsupported');
+  });
+
   it('to the weak side, a lineman with nobody left to block is reported, not invented', () => {
     const { value, findings } = ok('weak');
     expect(value.playSide).toBe(-1);

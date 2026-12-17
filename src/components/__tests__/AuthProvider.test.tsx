@@ -14,7 +14,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { AuthProvider, useAuth } from '../AuthProvider';
-import ToastManager from '../ToastManager';
+import ToastManager, { useToast } from '../ToastManager';
 
 const mockAuth = vi.hoisted(() => ({ currentUser: null as unknown }));
 vi.mock('../../firebase', () => ({ auth: mockAuth }));
@@ -23,11 +23,13 @@ let emitAuthState: (user: Partial<User> | null) => void = () => {};
 
 function Probe() {
   const auth = useAuth();
+  const { showSuccess } = useToast();
   const swallow = (p: Promise<void>) => p.catch(() => {});
   return (
     <div>
       <p>user: {auth.user ? auth.user.uid : 'none'}</p>
       <p>anonymous: {auth.user?.isAnonymous ? 'yes' : 'no'}</p>
+      <button onClick={() => showSuccess('Private team update')}>notify</button>
       <button onClick={() => swallow(auth.signInWithGoogle())}>google</button>
       <button onClick={() => swallow(auth.signUpWithEmail('coach@example.com', 'password123'))}>signup</button>
     </div>
@@ -52,6 +54,19 @@ beforeEach(() => {
     cb(null);
     return vi.fn();
   }) as any);
+});
+
+it('discards team notifications on sign-out and direct account switches', async () => {
+  renderProbe();
+  emitAuthState({ uid: 'coach' });
+  await userEvent.click(screen.getByText('notify'));
+  expect(screen.getByText('Private team update')).toBeInTheDocument();
+  emitAuthState({ uid: 'member' });
+  expect(screen.queryByText('Private team update')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText('notify'));
+  expect(screen.getByText('Private team update')).toBeInTheDocument();
+  emitAuthState(null);
+  expect(screen.queryByText('Private team update')).not.toBeInTheDocument();
 });
 
 describe('AuthProvider — Google sign-in', () => {

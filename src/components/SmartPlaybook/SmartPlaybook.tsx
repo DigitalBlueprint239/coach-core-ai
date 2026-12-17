@@ -98,14 +98,40 @@ const FIELD_DIMENSIONS = {
 
 const TOUCH_THRESHOLD = 20; // pixels for touch detection
 
-const SmartPlaybook = () => {
+type Scope = { uid: string; teamId: string };
+export const localPlaybookKey = ({ uid, teamId }: Scope) =>
+  `cc:playbook:1:${encodeURIComponent(uid)}:${encodeURIComponent(teamId)}`;
+
+// Never read the contents of the old shared library. Its records have no reliable owner.
+function readLibrary(key: string | null) {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    const records: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(records) ? { raw, records: records as unknown[] } : null;
+  } catch {
+    return null;
+  }
+}
+
+function isLegacyPlay(value: unknown): value is SavedPlay {
+  if (!value || typeof value !== 'object') return false;
+  const play = value as Partial<SavedPlay> & { schemaVersion?: unknown };
+  return (play.schemaVersion === undefined || play.schemaVersion === 1) &&
+    typeof play.id === 'string' && typeof play.name === 'string' &&
+    typeof play.phase === 'string' && typeof play.type === 'string' &&
+    Array.isArray(play.players) && Array.isArray(play.routes);
+}
+
+const SmartPlaybook = ({ storageKey }: { storageKey: string | null }) => {
   // Core state
   const [players, setPlayers] = useState<PlaybookPlayer[]>([]);
   const [routes, setRoutes] = useState<PlaybookRoute[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [mode, setMode] = useState<PlaybookMode>('view');
-  const [savedPlays, setSavedPlays] = useState<SavedPlay[]>([]);
+  const [library, setLibrary] = useState(() => readLibrary(storageKey));
+  const savedPlays = library?.records.filter(isLegacyPlay) ?? [];
   const [currentPlayName, setCurrentPlayName] = useState('');
   const [currentPlayPhase, setCurrentPlayPhase] = useState('offense');
   const [currentPlayType, setCurrentPlayType] = useState('pass');
@@ -131,29 +157,15 @@ const SmartPlaybook = () => {
   // Refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Load saved plays from localStorage on mount
+  // A blocked browser storage policy should not prevent viewing the field.
   useEffect(() => {
+    if (!storageKey) return;
     try {
-      const saved = localStorage.getItem('smartPlaybook_plays');
-      if (saved) {
-        // Version-2 plays belong to the new Smart Playbook (src/features/playbook2); this screen never lists them.
-        const parsed: unknown = JSON.parse(saved);
-        setSavedPlays(
-          Array.isArray(parsed)
-            ? (parsed as SavedPlay[]).filter(p => (p as { schemaVersion?: unknown }).schemaVersion !== 2)
-            : [],
-        );
-      }
-    } catch (error) {
-      console.error('Error loading saved plays:', error);
+      setShowOnboarding(!localStorage.getItem('smartPlaybook_onboarding_complete'));
+    } catch {
+      setShowOnboarding(false);
     }
-
-    // Check if onboarding is needed
-    const onboardingComplete = localStorage.getItem('smartPlaybook_onboarding_complete');
-    if (!onboardingComplete) {
-      setShowOnboarding(true);
-    }
-  }, []);
+  }, [storageKey]);
 
   // Handle window resize
   useEffect(() => {
@@ -205,15 +217,6 @@ const SmartPlaybook = () => {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
-  // Save plays to localStorage when they change
-  useEffect(() => {
-    try {
-      localStorage.setItem('smartPlaybook_plays', JSON.stringify(savedPlays));
-    } catch (error) {
-      console.error('Error saving plays:', error);
-    }
-  }, [savedPlays]);
-
   // Save current state to undo stack
   const saveToUndoStack = useCallback((action: string) => {
     const currentState = {
@@ -229,13 +232,13 @@ const SmartPlaybook = () => {
   // Handle undo
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
-    
+
     const [newState, newUndoStack, newRedoStack] = undo(
-      undoStack, 
-      redoStack, 
+      undoStack,
+      redoStack,
       { players, routes }
     );
-    
+
     setPlayers(newState.players);
     setRoutes(newState.routes);
     setUndoStack(newUndoStack);
@@ -245,13 +248,13 @@ const SmartPlaybook = () => {
   // Handle redo
   const handleRedo = useCallback(() => {
     if (redoStack.length === 0) return;
-    
+
     const [newState, newUndoStack, newRedoStack] = redo(
-      undoStack, 
-      redoStack, 
+      undoStack,
+      redoStack,
       { players, routes }
     );
-    
+
     setPlayers(newState.players);
     setRoutes(newState.routes);
     setUndoStack(newUndoStack);
@@ -290,7 +293,7 @@ const SmartPlaybook = () => {
     event.preventDefault();
 
     if (!canvasRef.current) return;
-    
+
     const coords = getCanvasCoordinates(event);
     if (!coords) return;
 
@@ -354,7 +357,7 @@ const SmartPlaybook = () => {
   // Handle route update
   const handleRouteUpdate = useCallback((routeId: string, updates: Partial<PlaybookRoute>) => {
     saveToUndoStack('update_route');
-    setRoutes(prev => prev.map(route => 
+    setRoutes(prev => prev.map(route =>
       route.id === routeId ? { ...route, ...updates } : route
     ));
   }, [saveToUndoStack]);
@@ -381,7 +384,7 @@ const SmartPlaybook = () => {
       y: player.y + point.y
     }));
 
-    setRoutes(prev => prev.map(r => 
+    setRoutes(prev => prev.map(r =>
       r.id === routeId ? { ...r, points: newPoints, type: preset.id } : r
     ));
   }, [routes, players, saveToUndoStack]);
@@ -409,7 +412,7 @@ const SmartPlaybook = () => {
     const newRoute = createRoute(selectedPlayerId, routePoints, routeType, routeColor);
     saveToUndoStack('add_route');
     setRoutes(prev => addRoute(prev, newRoute));
-    
+
     setIsDrawingRoute(false);
     setRoutePoints([]);
     setMode('view');
@@ -426,7 +429,7 @@ const SmartPlaybook = () => {
   const loadFormation = useCallback((formationType: string) => {
     const centerX = FIELD_DIMENSIONS.width / 2;
     const centerY = FIELD_DIMENSIONS.height / 2;
-    
+
     let newPlayers;
     switch (formationType) {
       case 'shotgun':
@@ -445,6 +448,26 @@ const SmartPlaybook = () => {
     setSelectedPlayerId(null);
   }, [saveToUndoStack]);
 
+  // Only an explicit save or delete can write. Preserve hidden versions and refuse stale
+  // replacements. A failed write leaves the current drawing and save dialog intact.
+  const persist = useCallback((records: unknown[]) => {
+    if (!storageKey || !library) return false;
+    try {
+      if (localStorage.getItem(storageKey) !== library.raw) {
+        setLibrary(readLibrary(storageKey));
+        addNotification('warning', 'The local library changed. Review the updated list and try again.');
+        return false;
+      }
+      const raw = JSON.stringify(records);
+      localStorage.setItem(storageKey, raw);
+      setLibrary({ raw, records });
+      return true;
+    } catch {
+      addNotification('error', 'Could not update the local library. Check browser storage and try again.');
+      return false;
+    }
+  }, [storageKey, library, addNotification]);
+
   // Save current play
   const saveCurrentPlay = useCallback((name: string, phase: string, type: string) => {
     if (!name.trim() || players.length === 0) {
@@ -460,11 +483,11 @@ const SmartPlaybook = () => {
       routes
     }) as SavedPlay;
 
-    setSavedPlays(prev => [...prev, play]);
+    if (!library || !persist([...library.records, play])) return;
     setShowSaveDialog(false);
     setCurrentPlayName('');
-    addNotification('success', `Play "${name}" saved successfully`);
-  }, [players, routes, currentPlayPhase, currentPlayType, addNotification]);
+    addNotification('success', `Play "${name}" saved in this browser.`);
+  }, [players, routes, currentPlayPhase, currentPlayType, addNotification, library, persist]);
 
   // Load play
   const loadPlay = useCallback((play: SavedPlay) => {
@@ -481,11 +504,17 @@ const SmartPlaybook = () => {
 
   // Delete play
   const deletePlay = useCallback((playId: string) => {
-    if (window.confirm('Are you sure you want to delete this play?')) {
-      setSavedPlays(prev => prev.filter(play => play.id !== playId));
-      addNotification('success', 'Play deleted successfully');
+    if (!library) return;
+    const matches = library.records.filter(play => isLegacyPlay(play) && play.id === playId);
+    if (matches.length !== 1) {
+      addNotification('error', 'Could not identify a unique play to delete.');
+      return;
     }
-  }, [addNotification]);
+    if (window.confirm('Delete this play from this browser?') &&
+        persist(library.records.filter(play => play !== matches[0]))) {
+      addNotification('success', 'Play deleted from this browser.');
+    }
+  }, [addNotification, library, persist]);
 
   // Clear field
   const clearField = useCallback(() => {
@@ -561,6 +590,11 @@ const SmartPlaybook = () => {
       </header>
 
       <div className="max-w-7xl mx-auto px-4 py-6">
+        <p className="mb-4 text-sm text-gray-700" role={library ? 'status' : 'alert'}>
+          {!storageKey ? 'Select a team you own to save plays. Changes here are temporary.'
+            : !library ? 'The local library is unavailable. Saving is disabled to protect existing records.'
+            : 'Plays save only in this browser for this account and team. Older plays without a confirmed owner stay hidden and untouched.'}
+        </p>
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Left Sidebar - Controls */}
           <div className="lg:col-span-1 space-y-4">
@@ -586,7 +620,7 @@ const SmartPlaybook = () => {
               players={players}
               onUpdatePlayer={(updates: Partial<PlaybookPlayer>) => {
                 saveToUndoStack('update_player');
-                setPlayers(prev => prev.map(p => 
+                setPlayers(prev => prev.map(p =>
                   p.id === selectedPlayerId ? { ...p, ...updates } : p
                 ));
               }}
@@ -633,9 +667,9 @@ const SmartPlaybook = () => {
               onPlayNameChange={setCurrentPlayName}
               onPlayPhaseChange={setCurrentPlayPhase}
               onPlayTypeChange={setCurrentPlayType}
-              onSave={() => setShowSaveDialog(true)}
+              onSave={() => { if (library) setShowSaveDialog(true); }}
               onLoad={() => setShowLibrary(true)}
-              canSave={players.length > 0}
+              canSave={!!library && players.length > 0}
             />
           </div>
 
@@ -701,7 +735,7 @@ const SmartPlaybook = () => {
           saveCurrentPlay(currentPlayName, currentPlayPhase, currentPlayType)
         }
         onCancel={() => setShowSaveDialog(false)}
-        canSave={!!currentPlayName.trim() && players.length > 0}
+        canSave={!!library && !!currentPlayName.trim() && players.length > 0}
       />
 
       {/* Debug Panel */}
@@ -727,20 +761,23 @@ const SmartPlaybook = () => {
       ))}
 
       {/* Onboarding */}
-      <Onboarding
+      {storageKey && <Onboarding
         isVisible={showOnboarding}
         onComplete={() => setShowOnboarding(false)}
         onSkip={() => setShowOnboarding(false)}
-      />
+      />}
     </div>
     </ErrorBoundary>
   );
 };
 
-const WrappedSmartPlaybook = () => (
-  <AIProvider>
-    <SmartPlaybook />
-  </AIProvider>
-);
+const WrappedSmartPlaybook = ({ scope }: { scope?: Scope }) => {
+  const key = scope?.uid && scope.teamId ? localPlaybookKey(scope) : null;
+  return (
+    <AIProvider>
+      <SmartPlaybook key={key} storageKey={key} />
+    </AIProvider>
+  );
+};
 
-export default WrappedSmartPlaybook; 
+export default WrappedSmartPlaybook;

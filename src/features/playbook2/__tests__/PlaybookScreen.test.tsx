@@ -57,6 +57,18 @@ const openMore = async (item: string) => {
 };
 
 describe('PlaybookScreen', () => {
+  it('does not grant access from a team-only browser draft or a non-owner team selection', async () => {
+    localStorage.setItem('pb2:draft:t1', JSON.stringify(playFromConcept('t1', publishedLibrary().concepts[0], publishedLibrary().formations[0])));
+    env.team = { id: 't1', name: 'Eagles', ownerId: 'another' };
+    const tab = render(<PlaybookScreen />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Only the team owner/);
+    expect(loadTeamSettings).not.toHaveBeenCalled();
+    tab.unmount();
+    env.team = { id: 't1', name: 'Eagles', ownerId: 'coach1' };
+    await ready();
+    expect(screen.queryByRole('region', { name: 'Unsaved draft' })).not.toBeInTheDocument();
+    expect(localStorage.getItem('pb2:draft:t1')).not.toBeNull();
+  });
   it('asks a signed-out coach to sign in', () => {
     env.user = null;
     render(<PlaybookScreen />);

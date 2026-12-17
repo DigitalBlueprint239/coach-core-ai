@@ -1,10 +1,13 @@
 // Team-scoped, coach-authored practice workflow. AI suggestions are strictly optional and do not auto-save.
 import React, { useId, useState } from 'react';
-import { focusBelongsToTeam, type PracticePlayFocus } from '../../coach-workflow/practiceFocus';
+import { focusBelongsToTeam, isStoredPracticeFocus, storedPracticeFocus, type PracticePlayFocus } from '../../coach-workflow/practiceFocus';
 import { useAuth } from '../../components/AuthProvider';
 import { useTeam } from '../../contexts/TeamContext';
 import { usePracticePlans } from '../../hooks/useFirestore';
 import { useAI } from '../../ai-brain/AIContext';
+import { isPlaybookV4Enabled } from '../playbook2/flags';
+
+const PinnedPlay = React.lazy(() => import('./PinnedPlay'));
 
 const GOALS = [
   { label: 'Game Prep', value: 'game_prep' },
@@ -36,9 +39,9 @@ const dateToday = (): string => {
 };
 
 export type PracticePlannerProps = { focusPlay?: PracticePlayFocus | null; onOpenPlaybook?: () => void };
-const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> = ({ teamId, focusPlay, onOpenPlaybook }) => {
+const TeamPracticePlanner: React.FC<{ teamId: string; teamName: string } & PracticePlannerProps> = ({ teamId, teamName, focusPlay, onOpenPlaybook }) => {
   const ai = useAI();
-  const { plans, loading: plansLoading, error: listError, createPlan } = usePracticePlans(teamId);
+  const { plans, loading: plansLoading, listError, retry, createPlan } = usePracticePlans(teamId);
   const fieldId = useId();
   const [name, setName] = useState(focusPlay ? `Practice: ${focusPlay.playName}` : 'New practice plan');
   const [date, setDate] = useState(dateToday);
@@ -72,13 +75,19 @@ const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> =
         duration,
         goals: [...goals],
         notes,
-        ...(focusPlay ? { focusPlay: { playId: focusPlay.playId, playName: focusPlay.playName, schemaVersion: 3 as const } } : {}),
+        ...(focusPlay ? { focusPlay: storedPracticeFocus(focusPlay) } : {}),
         periods: [{ id: 'period-1', name: periodName.trim(), duration, intensity: 3, drills: [] }],
       });
-      // The existing Firestore service can queue writes while offline. Avoid claiming cloud confirmation.
-      setStatus('Practice plan submitted. Look for it in Saved Plans after synchronization.');
-    } catch {
-      setError('Could not submit this practice plan. Your details remain here.');
+      setStatus(focusPlay?.schemaVersion === 4
+        ? `Plan saved to ${teamName} with revision ${focusPlay.revision}.`
+        : 'Practice plan submitted. Look for it in Saved Plans after synchronization.');
+    } catch (reason) {
+      const code = isRecord(reason) ? reason.code : null;
+      if (code === 'permission-denied' || code === 'unauthenticated') {
+        setError('Access could not be verified. Check the selected team and account. Your details remain here.');
+      } else if (code === 'invalid-revision') {
+        setError('That saved revision is no longer available. Choose a saved play again. Your plan was not saved.');
+      } else setError('Could not submit this practice plan. Your details remain here.');
     } finally {
       setSaving(false);
     }
@@ -99,17 +108,24 @@ const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> =
     }
   };
 
-  const opened = plans.find(plan => plan.id === openPlanId);
+  const opened = plans.find(plan => plan.teamId === teamId && plan.id === openPlanId);
+  const linked = isStoredPracticeFocus(opened?.focusPlay) ? opened.focusPlay : null;
   return (
     <section className="max-w-2xl mx-auto p-4 bg-white rounded-lg shadow-md mt-6" aria-label="Team practice planner">
       <h2 className="text-2xl font-bold mb-2">Practice Planner</h2>
       <p className="text-sm text-gray-700 mb-4">
-        Build and save a coach-approved practice plan for your selected team. AI suggestions are optional, never saved automatically.
+        Build a practice plan for <strong>{teamName}</strong>. Choose a goal and name the first period.
       </p>
       {focusPlay && (
-        <div role="status" className="border border-green-300 bg-green-50 rounded p-3">
-          Playbook focus: <strong>{focusPlay.playName}</strong> (saved v3 play)
-          {onOpenPlaybook && <button type="button" className="ml-3 underline" onClick={onOpenPlaybook}>Return to Playbook</button>}
+        <div role="status" className="mb-4 rounded-lg border-l-4 border-[#ff8a3d] bg-[#123b6d] p-4 text-white">
+          Playbook focus: <strong>{focusPlay.playName || 'Untitled play'}</strong>{' '}
+          {focusPlay.schemaVersion === 4 ? (
+            <>
+              <span>· Revision {focusPlay.revision}</span>
+              <p className="mt-1 text-sm">Later edits leave this link unchanged. It expires if the play is deleted or the revision leaves its saved history.</p>
+            </>
+          ) : '(saved v3 play)'}
+          {onOpenPlaybook && <button type="button" className="min-h-11 underline" onClick={onOpenPlaybook}>Return to Playbook</button>}
         </div>
       )}
       <div className="grid gap-3">
@@ -152,12 +168,17 @@ const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> =
           {saving ? 'Saving…' : 'Save practice plan'}
         </button>
         {status && <p role="status" className="text-green-800">{status}</p>}
-        {(error || listError) && <p role="alert" className="text-red-700">{error || listError}</p>}
+        {error && <p role="alert" className="text-red-700">{error}</p>}
       </div>
 
       <section aria-label="Saved practice plans" className="mt-6">
         <h3 className="text-lg font-semibold">Saved Plans</h3>
-        {plansLoading ? <p>Loading saved plans…</p> : plans.length === 0 ? <p>No saved plans for this team yet.</p> : (
+        {plansLoading ? <p role="status">Loading saved plans…</p> : listError ? (
+          <div role="alert">
+            <p>{listError}</p>
+            <button type="button" className="min-h-11 underline" onClick={retry}>Retry saved plans</button>
+          </div>
+        ) : plans.length === 0 ? <p>No saved plans for this team yet.</p> : (
           <ul className="grid gap-2">
             {plans.map(plan => (
               <li key={plan.id}>
@@ -175,11 +196,20 @@ const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> =
             <p>{opened.date} · {opened.duration} minutes</p>
             <p>Goals: {opened.goals.join(', ') || 'None specified'}</p>
             <p>Notes: {opened.notes || 'None'}</p>
-            {opened.focusPlay && <p>Linked saved play: {opened.focusPlay.playName} (v3)</p>}
-            {opened.focusPlay && onOpenPlaybook && (
-              <button type="button" className="border rounded px-3 py-2" onClick={onOpenPlaybook}>Open Smart Playbook</button>
-            )}
             <ul>{opened.periods.map(period => <li key={period.id}>{period.name} · {period.duration} minutes</li>)}</ul>
+            {linked?.schemaVersion === 3 && (
+              <>
+                <p>Linked saved play: {linked.playName} (v3)</p>
+                {onOpenPlaybook && <button type="button" className="border rounded px-3 py-2" onClick={onOpenPlaybook}>Open Smart Playbook</button>}
+              </>
+            )}
+            {linked?.schemaVersion === 4 && (isPlaybookV4Enabled() ? (
+              <React.Suspense fallback={<p role="status">Loading revision {linked.revision}…</p>}>
+                <PinnedPlay key={JSON.stringify([teamId, linked.playId, linked.revision, linked.playName])}
+                  teamId={teamId} teamName={teamName} focus={linked} />
+              </React.Suspense>
+            ) : <p>This build cannot open revision links.</p>)}
+            {opened.focusPlay && !linked && <p role="alert">This plan has an invalid play link.</p>}
             <button type="button" className="border rounded px-3 py-2 mt-2" onClick={() => setOpenPlanId(null)}>Close saved plan</button>
           </article>
         )}
@@ -206,11 +236,17 @@ const TeamPracticePlanner: React.FC<{ teamId: string } & PracticePlannerProps> =
 
 const PracticePlanner: React.FC<PracticePlannerProps> = ({ focusPlay, onOpenPlaybook }) => {
   const { user } = useAuth();
-  const { currentTeam } = useTeam();
+  const { currentTeam, loading, error } = useTeam();
   if (!user || user.isAnonymous) return <p>Sign in to manage practice plans.</p>;
+  if (!currentTeam && loading) return <p role="status">Checking team access…</p>;
+  if (!currentTeam && error) return <p role="alert">Could not verify team access. Reconnect and reload.</p>;
   if (!currentTeam) return <p>Select a team to create or open practice plans.</p>;
-  // Team-scoped key discards one team's unsaved form and AI result when switching teams.
-  return <TeamPracticePlanner key={currentTeam.id} teamId={currentTeam.id}
+  if (currentTeam.ownerId !== user.uid) return <p role="alert">Only the team owner can manage practice plans.</p>;
+  if (focusPlay?.schemaVersion === 4 && (!isPlaybookV4Enabled() || !focusBelongsToTeam(focusPlay, currentTeam.id))) {
+    return <p role="alert">This play link is unavailable. Return to Smart Playbook and select a saved revision for this team.</p>;
+  }
+  // Scope both the form and the open revision to the current account and team.
+  return <TeamPracticePlanner key={JSON.stringify([user.uid, currentTeam.id])} teamId={currentTeam.id} teamName={currentTeam.name}
     focusPlay={focusBelongsToTeam(focusPlay, currentTeam.id) ? focusPlay : null}
     onOpenPlaybook={onOpenPlaybook} />;
 };

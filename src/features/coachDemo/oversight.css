@@ -1,0 +1,46 @@
+.hub>main .desk label.desk-switch{display:none}
+.hub>main .desk .desk-queue>small{margin-top:5px}
+.hub>main .desk .desk-queue>div{max-height:380px;overflow:auto;scroll-padding:5px}
+.hub>main .desk .desk-queue button{
+  display:block;width:100%;padding:13px 11px;
+  background:transparent;color:var(--ink);
+  border:0;border-top:1px solid var(--line);border-radius:0;
+}
+.hub>main .desk .desk-queue button small{font-weight:400;line-height:1.45;margin-top:4px}
+.hub>main .desk .desk-queue button:hover{background:#e8eff5}
+.hub>main .desk .desk-queue button[aria-pressed=true]{
+  background:var(--paper);color:var(--navy);box-shadow:inset 3px 0 var(--signal);
+}
+.hub>main .desk .desk-queue button:focus-visible{outline-offset:-3px}
+.hub>main .desk-state{font-size:14px;color:var(--navy)}
+.hub>main .desk-scope,.hub>main .desk-divider{
+  display:grid;gap:9px;border-top:1px solid var(--line);padding-top:17px;
+}
+.hub>main .desk-scope{
+  border-bottom:1px solid var(--line);padding-bottom:16px;
+}
+.hub>main .desk-scope h3,.hub>main .desk-divider h3{margin:0}
+.hub>main .desk-scope :is(span,small){display:flex;gap:10px;align-items:flex-start}
+.hub>main .desk-scope span{font-size:14px}
+.hub>main .desk-scope svg{margin-top:1px}
+.hub>main .desk-scope span svg,.hub>main .desk .desk-success{color:#126145}
+.hub>main .desk .desk-attention{color:#8a4707;font-weight:600}
+.hub>main .desk .desk-log{padding:0;list-style:none}
+.hub>main .desk-log li{
+  border-top:1px solid var(--line);display:grid;grid-template-columns:6em 1fr;
+  padding-block:9px;gap:8px;font-size:14px;
+}
+.hub>main .desk-log li:last-child{padding-bottom:0}
+.hub>main .desk-log b{color:var(--navy)}
+.hub>main .desk-note{
+  display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;
+  align-items:center;padding-top:13px;border-top:1px solid var(--line);
+}
+.hub>main .desk-help summary{min-height:44px}
+.hub>main .desk-help p{font-size:14px;margin-bottom:9px}
+@media(max-width:730px){
+  .hub>main .desk label.desk-switch{display:block;grid-column:1/-1}
+  .hub>main .desk-switch small{margin-top:6px}
+  .hub>main .desk .desk-queue,.hub>main .desk .hub-narrow:has(.desk-queue:only-child){display:none}
+  .hub>main .desk .hub-tabs button{padding-inline:12px}
+}

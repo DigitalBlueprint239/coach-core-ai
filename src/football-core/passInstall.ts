@@ -1,0 +1,216 @@
+// Versioned staff examples. These do not publish, rate or mutate the curated
+// concept library. Slots are resolved once when the coach applies the call.
+// On reopen, compare the complete stored routes before offering any read.
+import { isLineSlot, LINE_SLOTS } from './model';
+import { alignDefense } from './defense';
+import { FIELD_PROFILES, formationOf, type AssignmentV4, type PlayDocV4, type PlayPlayerV4 } from './playDocumentV4';
+import { ROUTE_LIBRARY_VERSION, templatePoints } from './playEditsV4';
+import { ROUTES } from './routes';
+import type { CoverageId, RouteId } from './types';
+
+type Route = Extract<AssignmentV4, { kind: 'route' }>;
+type SetName = 'doubles' | 'trips';
+type Call = readonly [RouteId, number?];
+type Install = {
+  id: string; name: string; formation: SetName;
+  // Strong side outside-in, then weak side outside-in.
+  jobs: readonly [Call, Call, Call, Call];
+};
+
+export const PASS_INSTALLS = [
+  { id: 'smash', name: 'Smash', formation: 'doubles', jobs: [['hitch'], ['corner'], ['hitch'], ['corner']] },
+  { id: 'curl-flat', name: 'Curl-flat', formation: 'doubles', jobs: [['curl'], ['flat'], ['curl'], ['flat']] },
+  { id: 'slant-flat', name: 'Slant-flat', formation: 'doubles', jobs: [['slant'], ['flat'], ['slant'], ['flat']] },
+  { id: 'mesh', name: 'Mesh', formation: 'doubles', jobs: [['corner'], ['drag', 7.5], ['go'], ['drag', 6]] },
+  { id: 'four-verticals', name: 'Four verticals', formation: 'doubles', jobs: [['go'], ['seam'], ['go'], ['seam']] },
+  { id: 'flood', name: 'Flood', formation: 'trips', jobs: [['go'], ['sail'], ['flat'], ['dig']] },
+  { id: 'stick', name: 'Stick', formation: 'trips', jobs: [['go'], ['flat'], ['stick', 7], ['hitch']] },
+] as const satisfies readonly Install[];
+
+type Package = (typeof PASS_INSTALLS)[number];
+type ReceiverSet = { formation: SetName; receivers: PlayPlayerV4[] };
+type Preview = { call: Package; routes: Route[]; receivers: PlayPlayerV4[] };
+type Options = { reason?: string; choices: Preview[] };
+
+// Use actual spacing and eligibility, never the formation title. These examples
+// cover a spread 10 personnel set with two uncovered outside receivers.
+function alignment(play: PlayDocV4): ReceiverSet | undefined {
+  const roles = new Map(play.players.map(p => [p.role, p]));
+  if (play.players.length !== 11 || roles.size !== 11 || play.formation.personnel !== '10' ||
+      new Set(play.players.map(p => p.id)).size !== 11) return;
+  const validLine = LINE_SLOTS.every((role, i) => {
+    const p = roles.get(role);
+    return p?.onLine && p.at.y >= -1 && p.at.y <= 0 && (!i || roles.get(LINE_SLOTS[i - 1])!.at.x < p.at.x);
+  });
+  if (!validLine) return;
+  for (const role of ['QB', 'RB'] as const) {
+    const p = roles.get(role);
+    if (!p || p.onLine || Math.abs(p.at.x) > 4 || p.at.y > -3) return;
+  }
+  const sign = play.formation.strength === 'right' ? 1 : -1;
+  const group = (s: number) => play.players
+    .filter(p => !isLineSlot(p.role) && p.role !== 'QB' && p.role !== 'RB' && p.at.x * s > 0)
+    .sort((a,b) => s * (b.at.x - a.at.x));
+  const strong = group(sign), weak = group(-sign);
+  if (strong.length + weak.length !== 4 || (strong.length !== 2 && strong.length !== 3)) return;
+  for (const side of [strong, weak]) {
+    if (side.some((p,i) => {
+      const edge = roles.get(p.at.x > 0 ? 'RT' : 'LT')!;
+      return Math.abs(p.at.x) <= Math.abs(edge.at.x) || p.onLine !== (i === 0) ||
+        (p.onLine ? p.at.y < -1 || p.at.y > 0 : p.at.y > -1 || p.at.y < -3) ||
+        (i > 0 && Math.abs(side[i - 1].at.x - p.at.x) < 3);
+    })) return;
+  }
+  return { formation: strong.length === 2 ? 'doubles' : 'trips', receivers: [...strong, ...weak] };
+}
+
+function paths(call: Install, receivers: PlayPlayerV4[]): Route[] {
+  return call.jobs.map(([routeId, depth], i) => {
+    const p = receivers[i];
+    const side = p.at.x > 0 ? 'right' : 'left';
+    return {
+      kind: 'route', playerId: p.id, points: templatePoints(routeId, side, depth),
+      template: { routeId, side, interpretation: ROUTE_LIBRARY_VERSION, ...(depth === undefined ? {} : { depth }) },
+    };
+  });
+}
+
+function fits(play: PlayDocV4, {call, routes, receivers}: Preview) {
+  const field = FIELD_PROFILES[play.fieldProfileId];
+  if (!field) return false;
+  const hash = field.hashFromCenterYd * (play.ball.hash === 'left' ? -1 : play.ball.hash === 'right' ? 1 : 0);
+  const outside = (x: number) => Math.abs(x + hash) > field.widthYd / 2;
+  if (play.players.some(p => outside(p.at.x)) || routes.some((a,i) => a.points.some(pt => outside(receivers[i].at.x + pt.x)))) return false;
+  if (call.id === 'mesh') {
+    // Both drag stems must finish before the ball, both crossers must clear it,
+    // and the strong slot must pass over the weak slot even at unequal splits.
+    const depth = (i: number) => receivers[i].at.y + routes[i].points[0].y;
+    return [1,3].every(i => Math.abs(receivers[i].at.x) <= 16 && Math.abs(receivers[i].at.x) >= 6) &&
+      depth(1) - depth(3) >= 1;
+  }
+  return true;
+}
+
+export function passOptions(play: PlayDocV4): Options {
+  const closed = (reason: string) => ({ reason, choices: [] });
+  if (play.concept?.family === 'run' || play.unresolved.length || play.releases?.length) {
+    return closed('Resolve the run or unassigned jobs before applying a pass.');
+  }
+  const set = alignment(play);
+  if (!set) return closed('Use spread Doubles or Trips with four split receivers, the outside pair on the line and the back in the backfield.');
+  const { receivers, formation } = set;
+  const ids = new Set(receivers.map(p => p.id));
+  const valid = play.assignments.every(a => {
+    const player = play.players.find(p => p.id === a.playerId);
+    if (!player) return false;
+    if (player.role === 'RB' && play.protection?.kind === 'big-on-big') return a.kind === 'route';
+    return ids.has(player.id) ? a.kind === 'route' :
+      (isLineSlot(player.role) || player.role === 'RB') && a.kind === 'protect';
+  });
+  if (!valid || new Set(play.assignments.map(a => a.playerId)).size !== play.assignments.length) {
+    return closed('Check existing jobs. These calls replace receiver routes only. Leave the line and back free or in protection and remove any motion.');
+  }
+  const choices = PASS_INSTALLS.filter(c => c.formation === formation)
+    .map(call => ({ call, receivers, routes: paths(call,receivers) }))
+    .filter(option => fits(play,option));
+  return choices.length ? { choices } : closed('Adjust receiver splits or the hash so the routes fit on the field.');
+}
+
+// Atomic, explicitly selected replacement. Never erase the line, the back,
+// custom labels, a saved name, or unrelated play data.
+export function installPass(play: PlayDocV4, id: string): PlayDocV4 {
+  const option = passOptions(play).choices.find(o => o.call.id === id);
+  if (!option) return play;
+  const {call, routes} = option;
+  const next = {...play};
+  delete next.hot;
+  return {
+    ...next, name: !play.name.trim() || play.name === 'New play' ? call.name : play.name,
+    concept: {id, family:'pass'}, install: {id, version:1}, read: [],
+    assignments: [...play.assignments.filter(a => !routes.some(r => r.playerId === a.playerId)), ...routes],
+  };
+}
+
+function sameRoutes(play: PlayDocV4, expected: Route[]) {
+  return expected.every(e => {
+    const stored = play.assignments.find(a => a.playerId === e.playerId);
+    if (stored?.kind !== 'route' || !stored.template || !e.template) return false;
+    const t = stored.template, ref = e.template;
+    return t.interpretation === ref.interpretation && t.routeId === ref.routeId && t.side === ref.side &&
+      (t.depth ?? ROUTES[t.routeId].defaultDepth) === (ref.depth ?? ROUTES[ref.routeId].defaultDepth) &&
+      stored.points.length === e.points.length && e.points.every((p,i) => p.x === stored.points[i].x && p.y === stored.points[i].y);
+  });
+}
+
+function keys({call, receivers}: Preview, coverage: CoverageId | undefined): string[] {
+  const [one,two,third,last] = receivers.map(p => p.role);
+  const strong = receivers[0].at.x > 0 ? 'right' : 'left';
+  const weak = strong === 'left' ? 'right' : 'left';
+  const pair = strong + ' ' + one + '/' + two + ' · ' + weak + ' ' + third + '/' + last;
+  const man = coverage === 'cover-0' || coverage === 'cover-1';
+  const twoHigh = coverage === 'cover-2' || coverage === 'cover-4';
+  const cue = coverage ? {
+    'cover-0':'Check the rush count and your immediate man answer before the snap.',
+    'cover-1':'Confirm man leverage. Check for a low robber under the middle safety.',
+    'cover-2':'Watch for a squatting corner with deep-half help.',
+    'cover-3':'Verify the rotation to one high. Locate the curl-flat defender.',
+    'cover-4':'Check whether the safety matches the inside release. Watch the underneath help.',
+  }[coverage] : 'Confirm man or zone and locate safety help before choosing a window.';
+  switch (call.id) {
+    case 'smash':
+      return [pair + ' · outside hitch, inside corner.', cue, man ?
+        'Check cushion on the hitch. Look to the corner only with separation and time.' :
+        'If the flat defender drives the hitch, check the corner under the safety. If he sinks, check the hitch.'];
+    case 'curl-flat':
+      return [pair + ' · outside curl, inside flat.', cue, man ?
+        'Check the flat for a clean release. Only come back to the curl if the receiver wins the stop.' :
+        'If the flat defender widens, check the curl inside him. If he sits under the curl, check the flat.'];
+    case 'slant-flat':
+      return [pair + ' · outside slant, inside flat.', cue, man ?
+        'Check for inside separation on the slant. If the lane closes, look for the flat winning outside.' :
+        'If the underneath defender widens, check the slant behind him. If he squeezes inside, check the flat.'];
+    case 'mesh':
+      return [strong + ' ' + two + ' crosses over ' + weak + ' ' + last + '. ' + one + ' runs the corner opposite ' + third + ' on the go.',
+        cue, man ? 'Track the first crosser to separate. Check for a switch or a defender cutting the route.' :
+        'Look for a crosser clearing the hook defenders. Check the corner only with space below deep help.'];
+    case 'four-verticals':
+      return [pair + ' · outside go, inside seam.', cue, man ?
+        'Check the best release with room downfield. If pressure wins, use the team’s quick answer.' : twoHigh ?
+        'Check the seam against the near safety. If he carries it, look outside only if the go wins cleanly.' :
+        'Against one high, check the seam away from the safety’s break. Confirm underneath carry before throwing.'];
+    case 'flood':
+      return ['Trips ' + strong + ' · ' + one + ' clears deep, ' + two + ' sails over ' + third + ' in the flat. ' + last + ' runs the backside dig.',
+        cue, man ? 'Check outside separation in the flat. Look to the sail if it wins away from help.' :
+        'If the flat defender drives ' + third + ', check ' + two + ' below the deep defender. If he sinks, check ' + third + '.'];
+    case 'stick':
+      return ['Trips ' + strong + ' · ' + one + ' clears deep, ' + two + ' runs flat and ' + third + ' runs stick. ' + last + ' has the backside hitch.',
+        cue, man ? 'Check the hitch against cushion or the flat with outside leverage. Confirm separation at the stick break.' :
+        'If the apex widens with ' + two + ', check ' + third + ' inside. If he sits on ' + third + ', check ' + two + ' outside.'];
+  }
+}
+
+export function installedRead(play: PlayDocV4): { title:string; reason:string; lines:string[] } | undefined {
+  if (!play.install || play.install.version !== 1 || play.concept?.family !== 'pass' ||
+      play.concept.id !== play.install.id || play.read.length) return;
+  const option = passOptions(play).choices.find(o => o.call.id === play.install?.id);
+  if (!option || !sameRoutes(play,option.routes)) return;
+  const d = play.defense;
+  const coverage = d?.rotation ?? d?.coverageId;
+  const rushers: string[] = [];
+  if (d) {
+    if (!d.coverageId || !/^cover-[0-4]$/.test(d.coverageId) || d.frontId !== '43-over' ||
+        !coverage || !/^cover-[0-4]$/.test(coverage) || d.defenders.length !== 11 ||
+        new Set(d.defenders.map(p => p.id)).size !== 11 || new Set(d.defenders.map(p => p.role)).size !== 11) return;
+    if (!alignDefense(d.coverageId, formationOf(play)).every(expected => d.defenders.some(p =>
+      p.role === expected.role && p.at.x === expected.at.x && p.at.y === expected.at.y && p.deep === expected.deep))) return;
+    for (const id of d.pressureIds ?? []) {
+      const defender = d.defenders.find(p => p.id === id);
+      if (!defender || !['SAM', 'MIKE', 'WILL'].includes(defender.role) || rushers.includes(defender.role)) return;
+      rushers.push(defender.role);
+    }
+  }
+  const look = coverage ? 'Cover ' + coverage.slice(-1) : 'No look set';
+  const warning = rushers.length ? 'Check ' + rushers.join(' + ') + ' pressure and confirm the hot answer.' : 'Verify after the snap.';
+  const extra = play.assignments.filter(a => a.kind === 'route').length > 4 ? ' Review the RB route separately.' : '';
+  return { title:option.call.name, reason:'Staff example · ' + look + ' · ' + warning + extra, lines:keys(option,coverage) };
+}

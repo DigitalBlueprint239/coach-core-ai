@@ -115,8 +115,9 @@ describe('Firestore Service — subscription functions', () => {
         query: vi.fn((...a: any[]) => a[0]),
         where: vi.fn(),
         orderBy: vi.fn(),
-        onSnapshot: vi.fn((_q: any, cb: (s: any) => void) => {
-          cb({ docs: [{ id: 'doc1', data: () => ({ name: 'P1', teamId: 't1' }) }] });
+        onSnapshot: vi.fn((_q: any, optionsOrCallback: any, next?: (s: any) => void) => {
+          const cb = typeof optionsOrCallback === 'function' ? optionsOrCallback : next;
+          cb({ metadata: { fromCache: false }, docs: [{ id: 'doc1', metadata: { hasPendingWrites: false }, data: () => ({ name: 'P1', teamId: 't1' }) }] });
           return mockUnsub;
         }),
         connectFirestoreEmulator: vi.fn(),

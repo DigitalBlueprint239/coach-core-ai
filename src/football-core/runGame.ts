@@ -32,6 +32,10 @@ export type BlockAssignment = {
   rationale: string;
 };
 
+// Nominal seconds from snap for inside-zone@1. The animator, possession model
+// and camera shortcuts read the same authored marks.
+export const ZONE_CLOCK = { receive: .25, mesh: .4, combo: .6, handoff: .8, landmark: 1.7 } as const;
+
 export type TimelineEvent = { t: number; event: 'snap' | 'line-first-step' | 'mesh' | 'handoff' | 'combo-climb' | 'runner-press'; detail: string };
 
 export type InsideZoneResolution = {
@@ -62,6 +66,12 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
   const findings: Finding[] = [];
   const line = LINE_SLOTS.map(role => formation.players.find(p => p.role === role));
   if (line.some(p => !p)) return { status: 'unsupported', reason: 'Inside zone needs all five offensive linemen.', findings };
+  // LT and RT refer to physical sides. An older, mirrored drawing can have
+  // the right coordinates but the wrong labels. Never bind a job by label alone.
+  if (line.some((p, i) => !p?.onLine || (i > 0 && line[i - 1]!.at.x >= p.at.x) ||
+    formation.players.filter(other => other.role === p.role).length !== 1)) {
+    return { status: 'unsupported', reason: 'Check the line from left to right. It needs LT, LG, C, RG and RT in order.', findings };
+  }
   const slots = slotsFor(formation);
   const qb = slots.get('qb');
   const back = slots.get('back');
@@ -91,6 +101,17 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
   }
 
   const strongRight = strengthOf(formation) === 'right';
+  const across = (d: Defender) => (strongRight ? 1 : -1) * d.at.x;
+  const fromWeakSide = [...firstLevel].sort((a, b) => across(a) - across(b));
+  const frontOrder = ['DE-W', 'NT', 'DT-S', 'DE-S'];
+  if (new Set(defenders.map(d => d.role)).size !== defenders.length ||
+    // This template supports a nose over or weak of the ball and a strong-side tackle.
+    across(fromWeakSide[1]) > 0 || across(fromWeakSide[2]) <= 0 ||
+    fromWeakSide.some((d, i) => d.role !== frontOrder[i] || d.at.y <= 0 ||
+      (i > 0 && d.at.x === fromWeakSide[i - 1].at.x)) ||
+    linebackers.some(d => !['MIKE', 'WILL', 'SAM'].includes(d.role))) {
+    return { status: 'unsupported', reason: 'Check the 4–3 Over. Expect DE-W, NT, DT-S and DE-S from weak to strong and distinct box linebackers.', findings };
+  }
   const playSide: 1 | -1 = (strongRight ? 1 : -1) * (side === 'strong' ? 1 : -1) === 1 ? 1 : -1;
   // Linemen ordered from the play side to the back side.
   const ordered = [...(line as NonNullable<(typeof line)[number]>[])].sort((a, b) => playSide * (b.at.x - a.at.x));
@@ -99,23 +120,30 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
   const claimedLB = new Set<DefenderRole>();
   const coverOf = new Map<LineSlot, Defender>();
   for (const ol of ordered) {
-    const d = firstLevel
-      .filter(x => !claimedDL.has(x.role))
-      .find(x => {
-        const dx = x.at.x - ol.at.x;
-        return Math.abs(dx) <= HEAD_UP_YD || (playSide * dx > 0 && playSide * dx <= COVER_YD);
-      });
+    const candidates = firstLevel.filter(x => {
+      const dx = x.at.x - ol.at.x;
+      return !claimedDL.has(x.role) && (Math.abs(dx) <= HEAD_UP_YD || (playSide * dx > 0 && playSide * dx <= COVER_YD));
+    });
+    if (candidates.length > 1) {
+      return { status: 'unsupported', reason: `Review ${ol.role}. More than one down lineman fits its blocking rule.`, findings };
+    }
+    const [d] = candidates;
     if (d) {
       coverOf.set(ol.role as LineSlot, d);
       claimedDL.add(d.role);
     }
   }
 
-  const nearestLB = (x: number) =>
-    linebackers.filter(l => !claimedLB.has(l.role)).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
+  // Equal lateral distances give no reason to pick one player over the other.
+  // Distinguish a tie (null) from no linebacker remaining (undefined).
+  const nearestLB = (x: number): Defender | null | undefined => {
+    const distance = (d: Defender) => Math.abs(d.at.x - x);
+    const [first, second] = linebackers.filter(l => !claimedLB.has(l.role)).sort((a, b) => distance(a) - distance(b));
+    return second && Math.abs(distance(second) - distance(first)) < 1e-6 ? null : first;
+  };
 
   const blocks: BlockAssignment[] = [];
-  ordered.forEach((ol, i) => {
+  for (const [i, ol] of ordered.entries()) {
     const role = ol.role as LineSlot;
     const covered = coverOf.get(role);
     if (covered) {
@@ -125,16 +153,21 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
         target: covered.role,
         rationale: `Covered: ${covered.role} is ${Math.abs(covered.at.x - ol.at.x) <= HEAD_UP_YD ? 'head-up on' : 'on the play-side shoulder of'} ${role}, so ${role} blocks him.`,
       });
-      return;
+      continue;
     }
     const partner = i > 0 ? ordered[i - 1] : undefined; // adjacent play-side lineman
     const partnerTarget = partner ? coverOf.get(partner.role as LineSlot) : undefined;
     const partnerBlock = partner ? blocks.find(b => b.blocker === partner.role) : undefined;
-    if (partner && partnerTarget && partnerBlock && partnerBlock.rule === 'zone-playside' && !partnerBlock.climbTo) {
-      const lb = nearestLB(partnerTarget.at.x);
-      if (lb) claimedLB.add(lb.role);
+    const combo = partner && partnerTarget && partnerBlock && partnerBlock.rule === 'zone-playside' && !partnerBlock.climbTo;
+    const lb = nearestLB(combo ? partnerTarget.at.x : ol.at.x);
+    if (lb === null) {
+      return { status: 'unsupported', reason: `Review ${role}. Two linebackers are equally close to the climb landmark.`, findings };
+    }
+    if (lb) claimedLB.add(lb.role);
+    if (combo) {
       partnerBlock.rule = 'combo';
       partnerBlock.climbTo = lb?.role;
+      partnerBlock.rationale = `Double-team ${partnerTarget.role} with ${role}. Confirm the release${lb ? ' to ' + lb.role : ''}.`;
       blocks.push({
         blocker: role,
         rule: 'combo',
@@ -145,10 +178,8 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
       if (!lb) {
         findings.push({ code: 'run.unresolved-climb', severity: 'warning', message: `The ${partner.role}-${role} double team has no linebacker left to climb to.`, subject: { slot: role }, options: ['Check the defensive alignment.'] });
       }
-      return;
+      continue;
     }
-    const lb = nearestLB(ol.at.x);
-    if (lb) claimedLB.add(lb.role);
     blocks.push({
       blocker: role,
       rule: 'zone-playside',
@@ -161,7 +192,7 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
     if (!lb) {
       findings.push({ code: 'run.unresolved-block', severity: 'warning', message: `${role} has no defender to block under this convention.`, subject: { slot: role }, options: ['Assign this lineman by hand.'] });
     }
-  });
+  }
 
   const blockedRoles = new Set(blocks.flatMap(b => [b.target, b.climbTo].filter((r): r is DefenderRole => !!r)));
   // The back-side end is the OUTERMOST first-level defender on the back side, not every back-side lineman.
@@ -181,11 +212,13 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
     });
   for (const u of unblocked) {
     if (u.reason.startsWith('Not reached')) {
-      findings.push({ code: 'run.unblocked-box-defender', severity: 'warning', message: `${u.defender} is in the box and nobody is assigned to him.`, options: ['Account for him with a back, a read, or a manual assignment.'] });
+      findings.push({ code: 'run.unblocked-box-defender', severity: 'warning', subject: { defender: u.defender },
+        message: `${u.defender} is in the box and nobody is assigned to him.`, options: ['Account for him with a back, a read, or a manual assignment.'] });
     }
   }
 
   const sideWord = playSide === 1 ? 'right' : 'left';
+  const idle = blocks.filter(b => !b.target && !b.climbTo).map(b => b.blocker);
   const runner: InsideZoneResolution['runner'] = {
     role: back.role,
     track: { aimingPoint: 'guard-outside-hip', side, read: 'press-and-cut' },
@@ -206,10 +239,11 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
       runner,
       timeline: [
         { t: 0, event: 'snap', detail: 'Center snaps to the quarterback.' },
-        { t: 0.1, event: 'line-first-step', detail: `Every lineman steps to the ${sideWord} (play side).` },
-        { t: 0.4, event: 'mesh', detail: `Quarterback and ${back.role} meet at the mesh.` },
-        { t: 0.6, event: 'combo-climb', detail: 'Double teams work to the linebackers; one blocker climbs.' },
-        { t: 0.8, event: 'handoff', detail: `Ball handed to ${back.role}.` },
+        { t: 0.1, event: 'line-first-step', detail: `Assigned linemen step to the ${sideWord}.` +
+          (idle.length ? ` Blocking remains unresolved for ${idle.join(', ')}.` : '') },
+        { t: ZONE_CLOCK.mesh, event: 'mesh', detail: `Quarterback and ${back.role} meet at the mesh.` },
+        { t: ZONE_CLOCK.combo, event: 'combo-climb', detail: 'Confirm who releases from each double team and which linebacker to account for.' },
+        { t: ZONE_CLOCK.handoff, event: 'handoff', detail: `Ball handed to ${back.role}.` },
         { t: 1.1, event: 'runner-press', detail: `${back.role} presses the ${sideWord} guard's outside hip, then cuts off the blocks.` },
       ],
       convention: INSIDE_ZONE_CONVENTION,
