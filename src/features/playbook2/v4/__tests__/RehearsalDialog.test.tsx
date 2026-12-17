@@ -197,6 +197,17 @@ describe('first-target check', () => {
 });
 
 describe('read-only revision comparison', () => {
+  it('T-18 · keeps a paused alternative off the field in both directions', () => {
+    const pin = draft();
+    const newer = { ...newZoneRehearsal('team', 'weak'), revision: 2 };
+    open(pin, { initialPlayer: id(pin, 'RB'), newer });
+    scrub(.3);
+    expect(screen.queryByTestId('other-alignment')).not.toBeInTheDocument();
+    click('Playbook · Rev 2');
+    expect(button('3D')).toBeDisabled();
+    expect(screen.queryByTestId('other-alignment')).not.toBeInTheDocument();
+  });
+
   it('overlays the other revision at the exact sampled time in both directions', () => {
     const pin = draft();
     const rb = id(pin, 'RB');

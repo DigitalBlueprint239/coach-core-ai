@@ -3,6 +3,8 @@ import {afterEach,describe,expect,it} from 'vitest';
 import {resolveLivePlay} from '../../football-core/livePlay';
 import {resolveRehearsal} from '../../football-core/zoneRehearsal';
 import {duplicatePlayDocV4} from '../../football-core/playDocumentV4';
+import {createStaffRulebook} from '../../football-core/staffRulebook';
+import {jurisdictionForPlay} from '../../football-core/jurisdiction';
 import {plays} from './catalog';
 import {practicePlay,practiceLooks} from './rehearsal';
 import {clearDrafts,saveDraft,readDraft} from './coachDraftStore';
@@ -40,6 +42,19 @@ describe('one clock, separate scenarios and lessons',()=>{
     }
     expect(total).toBe(78);
   },30000);
+  it('T-18 · runs comparison looks only with a supported assignment for that look',()=>{
+    const staff=createStaffRulebook(base.teamId,jurisdictionForPlay(base).id);
+    staff.decisions['slant-flat-cover-2@1']={variationId:'linebacker'};
+    expect(scenarios(base,staff).map(v=>v.id)).toEqual(['cover-0','cover-1','cover-4']);
+    const run=practicePlay(plays.find(c=>c.id==='inside-zone@1')!)!;
+    expect(scenarios(run,staff)).toEqual([]);
+    staff.decisions['inside-zone-strong-dt@1']={variationId:'center-to-mike'};
+    staff.decisions['inside-zone-strong-nt@1']={variationId:'backside-tackle-to-will'};
+    staff.decisions['inside-zone-edge@1']={variationId:'unblocked-by-design'};
+    const comparison=scenarios(run,staff);
+    expect(comparison.map(v=>v.id)).toEqual(['cover-1','cover-2','cover-4']);
+    for(const {play} of comparison) expect(play.releases).toHaveLength(2);
+  });
   it('holds the V4 offense fixed and rejects nonstandard looks',()=>{
     const original=JSON.stringify(base);
     const list=scenarios(base);

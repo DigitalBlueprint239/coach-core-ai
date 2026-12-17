@@ -89,7 +89,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const live = useMemo(()=>resolveLivePlay(pin),[pin]);
   const versions = useMemo(() => [teaching?resolveRehearsal(pin):live, newer && resolveLivePlay(newer)] as const, [pin, newer,live,teaching]);
   const comparing=panel==='compare';
-  const variants=useMemo(()=>comparing&&live.finish?scenarios(pin):[],[comparing,pin,live]);
+  const variants=useMemo(()=>comparing&&!paused&&live.finish?scenarios(pin,pinned.staff):[],[comparing,paused,pin,live,pinned.staff]);
   const variant=variants.find(v=>v.id===variantId)??variants[0];
   const model = later && versions[1] ? versions[1] : versions[0];
   const outcome=model.finish;
@@ -155,7 +155,8 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const motion = useMemo(() => teachingMotion(play, model, time, fit && !quiz.active), [play, model, time, fit, quiz.active]);
   const other = newer ? later ? pin : newer : undefined;
   const alternate = later ? versions[0] : versions[1];
-  const ghost = other && alternate && diff?.roles.some(r => r.id === selected)
+  const comparisonHeld = (later ? pinned : latest).paused('3d');
+  const ghost = !paused && !comparisonHeld && other && alternate && diff?.roles.some(r => r.id === selected)
     ? { path: alternate.paths[selected], at: alternate.sample(time).positions[selected] } : undefined;
   const person = play.players.find(p => p.id === selected);
   const studyingLine = !!person && /^(C|LG|RG|LT|RT)$/.test(person.role);

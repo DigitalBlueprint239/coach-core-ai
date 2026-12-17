@@ -1,5 +1,8 @@
 import type {PlayDocV4} from '../../../football-core';
-import {COVERAGES} from '../../../football-core/content/defense.43';
+import {teachingLibrary} from '../../../football-core/library';
+import {installCheck,isPaused,resolveStaffPlay} from '../../../football-core/installCheck';
+import {jurisdictionForPlay} from '../../../football-core/jurisdiction';
+import type {StaffRulebook} from '../../../football-core/staffRulebook';
 import {setDefense} from '../../../football-core/playEditsV4';
 import {resolveLivePlay} from '../../../football-core/livePlay';
 import type {Rehearsal} from '../../../football-core/zoneRehearsal';
@@ -12,19 +15,25 @@ export type Pause={
   selected:string; time:number; camera:View; three:boolean; teaching:boolean;
   clean:boolean; hidden:boolean; tactical:boolean; wide:boolean;
 };
-export const coverName=(play:PlayDocV4)=>COVERAGES.find(c=>c.id===play.defense?.coverageId)?.name??'Unspecified look';
+const visibleCoverages=teachingLibrary().coverages;
+export const coverName=(play:PlayDocV4)=>visibleCoverages.find(c=>c.id===play.defense?.coverageId)?.name??'Unspecified look';
 
 // A variant is disposable. Do not drop an intentional pressure, late rotation,
 // manual alignment or coach read in order to get a runnable alternative.
-export function scenarios(base:PlayDocV4) {
+export function scenarios(base:PlayDocV4,staff?:StaffRulebook) {
+  const ctx={jurisdiction:jurisdictionForPlay(base),staff};
+  if(isPaused(installCheck(base,ctx),'3d'))return [];
   const d=base.defense;
   if(!d||d.frontId!=='43-over'||d.rotation||d.pressureIds?.length||base.hot||!d.coverageId)return [];
   const standard=setDefense(base,d.coverageId).defense!;
   if(!d.defenders.every(a=>standard.defenders.some(b=>b.id===a.id&&a.role===b.role&&
     Math.hypot(a.at.x-b.at.x,a.at.y-b.at.y)<1e-6)))return [];
-  return COVERAGES.flatMap(c=>{
+  return visibleCoverages.flatMap(c=>{
     if(c.id===d.coverageId)return [];
-    const play=setDefense(base,c.id);
+    // Changing the front/coverage clears stored releases. Resolve each look independently.
+    const changed=setDefense(base,c.id);
+    if(isPaused(installCheck(changed,ctx),'3d'))return [];
+    const play=resolveStaffPlay(changed,staff);
     const model=resolveLivePlay(play);
     return model.finish?[{id:c.id,play,model}]:[];
   });
