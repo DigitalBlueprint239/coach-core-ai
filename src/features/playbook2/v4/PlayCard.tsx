@@ -1,23 +1,45 @@
 // A one-page play card for printing (or "Save as PDF" in the browser's print dialog). It is built from the same
 // stored document and the same field component as the editor, so the paper matches the screen.
 import React from 'react';
-import { describeAssignment, type PlayDocV4 } from '../../../football-core';
+import type { PlayDocV4 } from '../../../football-core';
 import { FieldSheetV4 } from './FieldSheetV4';
+import { inspectPlayV4 } from '../../../football-core/checksV4';
+import { coachingRows, protectionGaps } from './coachingSheet';
+import { hotAnswer, pressureLook } from '../../../football-core/pressure';
+import './offense.css';
 
-export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string }> = ({ play, teamName }) => {
-  const rows = play.players
-    .map(p => ({ player: p, jobs: play.assignments.filter(a => a.playerId === p.id) }))
-    .filter(r => r.jobs.length > 0);
+export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string; draft?: boolean }> = ({ play, teamName, draft }) => {
+  const { qb, zone, findings, protection } = inspectPlayV4(play);
+  const answer = hotAnswer(play,qb);
+  const adjusted = play.defense?.rotation || play.defense?.pressureIds?.length;
+  const system = !!(play.install || protection || adjusted || play.releases?.length);
+  const all = coachingRows(play, zone);
+  const rows = all.filter(row => row.text);
+  const gaps = qb.kind === 'none' ? [] : protectionGaps(play);
+  const missing = all.filter((row, i) => !row.primary && !(qb.kind !== 'none' &&
+    (play.players[i].role === 'QB' || gaps.some(role => role === play.players[i].role))));
+  const concerns = findings.filter(f => f.severity === 'error' || f.code === 'field.route-out-of-bounds');
   return (
-    <article className="pb4-card" aria-label={`Play card: ${play.name}`}>
+    <article className={'pb4-card' + (system ? ' pb4-system-card' : '')} aria-label={`Play card: ${play.name}`}>
       <header className="pb4-card-head">
         <h2 className="pb4-card-title">{play.name}</h2>
         <p className="pb4-card-meta">
-          {teamName} · {play.formation.name} · {play.formation.personnel} personnel · strength {play.formation.strength}
-          {play.defense?.coverageId ? ` · vs ${play.defense.coverageId.replace('-', ' ')}` : ''}
+          {teamName} · {draft ? 'Unsaved draft' : `Revision ${play.revision}`} · {play.formation.name} · {play.formation.personnel} personnel · strength {play.formation.strength} · {play.ball.hash} hash
+          {adjusted ? ' · ' + pressureLook(play) : play.defense?.coverageId ? ` · vs ${play.defense.coverageId.replace('-', ' ')}` : ''}
         </p>
       </header>
-      <FieldSheetV4 play={play} readOnly />
+      <div className="pb4-card-status">
+        <strong>{zone ? 'Inside Zone · Unreviewed research draft' : 'Staff draft'}</strong>
+        {qb.kind === 'review' && <> · <strong>QB review required</strong> · {qb.reason}</>}
+        {zone && !zone.paused && (play.releases?.length ? ' · Secure the down defender before releasing. Check the backside and perimeter.' : ' · Confirm combo releases, backside and perimeter jobs.')}
+        {protection && <strong> · {protection.title}</strong>}
+        {zone?.pendingReleases.map(message => <div key={message}>{message}</div>)}
+        {protection?.valid && protection.warnings.map(w=><div key={w}>{w}</div>)}
+        {answer ? <div><strong>Hot · </strong>{answer}</div> :
+          (!!play.hot || !!play.defense?.pressureIds?.length) && <div>Hot answer unconfirmed. Check pressure with the QB.</div>}
+        {concerns.filter(f => f.message !== qb.reason).map((f, i) => <div key={i}>{f.message}</div>)}
+      </div>
+      <FieldSheetV4 play={play} readOrder={qb.orderedIds} zone={zone} readOnly />
       <table className="pb4-card-table">
         <caption>Assignments</caption>
         <thead>
@@ -32,20 +54,24 @@ export const PlayCard: React.FC<{ play: PlayDocV4; teamName: string }> = ({ play
               <td colSpan={2}>No assignments yet.</td>
             </tr>
           )}
-          {rows.map(({ player, jobs }) => (
-            <tr key={player.id}>
-              <th scope="row">{player.label ?? player.role}</th>
-              <td>{jobs.map(describeAssignment).join('; ')}</td>
+          {rows.map(row => (
+            <tr key={row.id}>
+              <th scope="row">{row.label}</th>
+              <td>{row.open ? <strong>{row.text}</strong> : row.text}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {play.read.length > 0 && (
+      {missing.length > 0 && <p className="pb4-card-meta">No primary assignment recorded for {missing.map(p => p.label).join(', ')}.</p>}
+      {gaps.length > 0 && <p className="pb4-card-meta">Protection still open · {gaps.join(' · ')}</p>}
+      {play.unresolved.length > 0 && <p className="pb4-card-meta">Unmatched assignments from conversion · {play.unresolved.length}</p>}
+      {qb.lines.length > 0 && (
         <section>
-          <h3 className="pb4-card-sub">Quarterback read</h3>
+          <h3 className="pb4-card-sub">Quarterback read · {qb.kind === 'coach' ? 'Coach selected' : qb.title ?? 'Smash'}</h3>
+          <p className="pb4-card-meta">{qb.reason}</p>
           <ol className="pb4-card-read">
-            {play.read.map((step, i) => (
-              <li key={i}>{step.text}</li>
+            {qb.lines.map((line, i) => (
+              <li key={i}>{line}</li>
             ))}
           </ol>
         </section>

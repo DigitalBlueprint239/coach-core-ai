@@ -1,6 +1,8 @@
 # 03 — Competitor Parity Matrix
 
-Inputs: `C:\Projects\coach-core-research\reports\Football playbook competitor baseline.md` (2026-11-02, five
+**December 13, 2026.** See the [new 31-product review](COMPETITIVE_RESEARCH_2026-12-13.md) for updated evidence, the correction benchmark and assumptions to test. The earlier parity table below records a historical baseline. Current local status is in the [rehearsal delivery record](../agent-handoff/CURRENT_STATE.md).
+
+Inputs: `Football playbook competitor baseline.md` (2026-11-02, five
 research passes) + a 2026-11-03 revalidation search. Evidence labels: **C** confirmed capability (vendor/app-store
 source) · **L** documented limitation · **N** not publicly documented · **U** unverified/conflicting.
 "Coach Core" column reflects trunk `ef7b061` (see `04_FEATURE_GAP_MATRIX.md` for status codes).

@@ -8,18 +8,58 @@ import { ELIGIBILITY_RULE_TEXT, receiverEligibility } from './eligibility';
 import type { Finding, RuleBasis } from './findings';
 import { validateFormation } from './formations';
 import { FIELD_PROFILES, formationOf, resolveGeometry, type PlayDocV4, type PlayerId } from './playDocumentV4';
+import { minimumRouteDepth, ROUTES } from './routes';
 import { RULE_PROFILES } from './rules';
+import { evaluateQuarterback, selectedSteps } from './quarterback';
+import { zoneReview } from './zoneRehearsal';
+import { protectionReview } from './protection';
+import { wrongRouteSide } from './playEditsV4';
 import type { Yards } from './types';
 
-export type PlayFinding = Finding & { playerIds: PlayerId[]; provisional?: true };
+export type PlayFinding = Finding & { playerIds: PlayerId[]; defenderIds?: string[]; provisional?: true };
 
 /** Two routes ending closer than this put two receivers where one defender can play both. Provisional value. */
 export const CROWDED_FINISH_YD = 4;
 
-const LINEMEN: ReadonlySet<string> = new Set(['LT', 'LG', 'C', 'RG', 'RT']);
+const LINE_ORDER = ['LT', 'LG', 'C', 'RG', 'RT'] as const;
+const LINEMEN: ReadonlySet<string> = new Set(LINE_ORDER);
 const distance = (a: Yards, b: Yards) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function checkPlayV4(play: PlayDocV4): PlayFinding[] {
+  return inspectPlayV4(play).findings;
+}
+
+export function inspectPlayV4(play: PlayDocV4) {
+  const findings = drawingChecks(play);
+  const protection = protectionReview(play);
+  if (protection && !protection.valid) findings.push({
+    code: 'assignment.protection', severity: 'error', message: protection.warnings[0],
+    options: ['Update the protection or clear the call.'], playerIds: [],
+  });
+  const qb = evaluateQuarterback(play, findings);
+  const zone = zoneReview(play);
+  if (qb.kind === 'review') findings.push({
+    code: 'qb.review', severity: 'warning', message: 'QB review required. ' + qb.reason,
+    options: ['Confirm the current receiver order.'], playerIds: play.players.filter(p => p.role === 'QB').map(p => p.id),
+  });
+  for (const issue of zone?.issues ?? []) {
+    findings.push({ ...issue, severity: 'error', options: ['Have the coordinator review the front and line assignments.'] });
+  }
+  return { findings, qb, zone, protection };
+}
+
+export function confirmProgression(play: PlayDocV4, orderedIds: string[]): PlayDocV4 {
+  const { qb } = inspectPlayV4(play);
+  const read = selectedSteps(qb.options, orderedIds);
+  if (!read) return play;
+  // Replacing an imported free-text QB cue requires an explicit action. Other
+  // positions' read tags must be handled by a coach, never silently removed.
+  const quarterback = play.players.find(p => p.role === 'QB');
+  if (play.assignments.some(a => a.kind === 'read' && a.playerId !== quarterback?.id)) return play;
+  return { ...play, read, assignments: play.assignments.filter(a => a.kind !== 'read') };
+}
+
+function drawingChecks(play: PlayDocV4): PlayFinding[] {
   const findings: PlayFinding[] = [];
   const profile = RULE_PROFILES[play.ruleProfileId];
   const geometry = resolveGeometry(play);
@@ -28,6 +68,20 @@ export function checkPlayV4(play: PlayDocV4): PlayFinding[] {
     return p ? p.label ?? p.role : id;
   };
   const basis = (rule: string): RuleBasis | undefined => profile && { profileId: profile.id, rule, authority: profile.verification.status };
+
+  // Diagram conventions only. The spread templates draw line centers 0.5–0.8 yd
+  // behind the ball. Marker centers cannot establish official body alignment.
+  for (const p of geometry.players) {
+    const y = p.at.y;
+    if (p.onLine ? y >= -1 && y <= 0 : y <= -1) continue;
+    const location = y === 0 ? 'on the line' : `${Math.abs(y)} yd ${y > 0 ? 'across' : 'behind'} the line`;
+    findings.push({
+      code: 'formation.alignment', severity: 'error', provisional: true, playerIds: [p.id],
+      message: `${nameOf(p.id)} is marked ${p.onLine ? 'on' : 'off'} the line but drawn ${location}.`,
+      options: [p.onLine ? 'Set depth between −1 and 0 yd or change the line designation.' :
+        'Set depth to −1 yd or deeper in the backfield, or mark the player on the line.'],
+    });
+  }
 
   if (!profile) {
     findings.push({ code: 'rules.unknown-profile', severity: 'warning', message: `Rule profile ${play.ruleProfileId} is not known, so legality was not checked.`, options: [], playerIds: [] });
@@ -38,13 +92,32 @@ export function checkPlayV4(play: PlayDocV4): PlayFinding[] {
     }
     // Eligibility is keyed by role, so it can only be decided when every role is used once.
     if (new Set(play.players.map(p => p.role)).size === play.players.length) {
+      const line = LINE_ORDER.map(role => geometry.players.find(p => p.role === role));
+      for (let i = 1; i < line.length; i++) {
+        const left = line[i - 1], right = line[i];
+        if (!left || !right || left.at.x < right.at.x) continue;
+        findings.push({
+          code: 'formation.line-order', severity: 'error', provisional: true, playerIds: [left.id, right.id],
+          message: `${left.role} must be left of ${right.role} for standard line assignments.`,
+          options: ['Review the line positions and blocking calls.'],
+        });
+      }
       const eligibility = receiverEligibility(formation, profile);
       for (const r of geometry.routes) {
-        if (eligibility.get(r.role) !== 'ineligible' || !r.path.some(p => p.y > 0)) continue;
+        const status = eligibility.get(r.role);
+        if (status === 'eligible') continue;
+        if (status !== 'ineligible') {
+          findings.push({
+            code: 'eligibility.undetermined', severity: 'error', playerIds: [r.playerId], subject: { role: r.role },
+            message: `Cannot confirm ${nameOf(r.playerId)} as an eligible receiver from this alignment.`,
+            options: ['Check who is on each end of the line and confirm eligibility before issuing the play.'],
+          });
+          continue;
+        }
         findings.push({
           code: 'eligibility.ineligible-receiver', severity: 'error', basis: basis(ELIGIBILITY_RULE_TEXT), playerIds: [r.playerId],
           subject: { role: r.role },
-          message: `${nameOf(r.playerId)} has a route but is not an eligible receiver from this alignment.`,
+          message: `${nameOf(r.playerId)} is covered on the line and is not an eligible receiver for a forward pass.`,
           options: ['Move him to the end of the line or off the line.', 'Give him a block instead.'],
         });
       }
@@ -60,11 +133,41 @@ export function checkPlayV4(play: PlayDocV4): PlayFinding[] {
     for (const p of geometry.players) {
       if (outside(p.at)) findings.push({ code: 'field.player-out-of-bounds', severity: 'error', message: `${nameOf(p.id)} is lined up out of bounds.`, options: ['Move him inside the sideline.'], playerIds: [p.id] });
     }
+    for (const d of geometry.defenders) {
+      if (outside(d.at)) findings.push({
+        code: 'field.defender-out-of-bounds', severity: 'error', playerIds: [], defenderIds: [d.id],
+        message: `${d.role} is lined up out of bounds.`,
+        options: ['Narrow the receiver splits and reset the defensive look, or move the ball.'],
+      });
+    }
     for (const r of geometry.routes) {
       if (!outside(r.path[0]) && r.path.some(outside)) {
         findings.push({ code: 'field.route-out-of-bounds', severity: 'warning', message: `${nameOf(r.playerId)}'s route leaves the field.`, options: ['Shorten or reshape the route.'], playerIds: [r.playerId] });
       }
     }
+  }
+
+  // Check saved offsets directly. Older documents can contain a reversed stem
+  // even when no depth was recorded. A custom path has no declared template.
+  for (const a of play.assignments) {
+    if (a.kind !== 'route' || !a.template) continue;
+    const { routeId, depth } = a.template;
+    if (!Object.prototype.hasOwnProperty.call(ROUTES, routeId)) continue;
+    if (wrongRouteSide(play, a)) {
+      findings.push({
+        code: 'route.wrong-side', severity: 'error', playerIds: [a.playerId],
+        message: `${nameOf(a.playerId)} changed sides. Reapply the route here or draw a custom break.`,
+        options: ['Keep the receiver on the original side.', 'Reapply the template from this alignment.'],
+      });
+    }
+    const min = minimumRouteDepth(routeId);
+    const reversed = routeId !== 'swing' && a.points.some(point => point.y <= 0);
+    if (!reversed && (depth === undefined || depth >= min)) continue;
+    findings.push({
+      code: 'route.invalid-depth', severity: 'error', playerIds: [a.playerId],
+      message: `${nameOf(a.playerId)} needs a deeper ${ROUTES[routeId].name}. Set the template depth to at least ${min} yd.`,
+      options: ['Reapply the route at a supported depth, or draw a custom path.'],
+    });
   }
 
   for (let i = 0; i < geometry.routes.length; i++) {

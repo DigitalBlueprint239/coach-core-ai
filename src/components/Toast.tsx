@@ -7,11 +7,11 @@ export interface ToastProps {
   onClose?: () => void;
 }
 
-const Toast: React.FC<ToastProps> = ({ 
-  message, 
-  type, 
-  duration = 5000, 
-  onClose 
+const Toast: React.FC<ToastProps> = ({
+  message,
+  type,
+  duration = 5000,
+  onClose
 }) => {
   const [isVisible, setIsVisible] = useState(true);
 
@@ -64,7 +64,7 @@ const Toast: React.FC<ToastProps> = ({
   if (!isVisible) return null;
 
   return (
-    <div className={`fixed top-4 right-4 z-50 max-w-sm w-full bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>
+    <div role={type === 'error' ? 'alert' : 'status'} className="w-full bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black/5 overflow-hidden">
       <div className={`p-4 border-l-4 ${typeStyles[type]}`}>
         <div className="flex items-start">
           <div className={`flex-shrink-0 ${iconStyles[type]}`}>
@@ -75,6 +75,7 @@ const Toast: React.FC<ToastProps> = ({
           </div>
           <div className="ml-4 flex-shrink-0 flex">
             <button
+              aria-label="Dismiss notification"
               onClick={() => {
                 setIsVisible(false);
                 setTimeout(() => onClose?.(), 300);
@@ -92,4 +93,4 @@ const Toast: React.FC<ToastProps> = ({
   );
 };
 
-export default Toast; 
+export default Toast;

@@ -6,7 +6,7 @@ import { alignDefense } from './defense';
 import { slotsFor, strengthOf } from './formations';
 import type { BlockRule, ProtectionRule } from './model';
 import { LIMITS, createPlayDocV4, formationOf, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
-import { ROUTES } from './routes';
+import { ROUTES, minimumRouteDepth } from './routes';
 import type { Concept, CoverageId, Formation, OffenseRole, RouteId, Yards } from './types';
 
 /** Version of the live route library a template was applied from. Bump when a route's shape changes. */
@@ -25,8 +25,29 @@ type Motion = Extract<AssignmentV4, { kind: 'motion' }>;
 const JOB_KINDS: ReadonlySet<AssignmentV4['kind']> = new Set(['route', 'block', 'protect', 'run-track']);
 
 const has = (play: PlayDocV4, id: PlayerId) => play.players.some(p => p.id === id);
-const mapPlayer = (play: PlayDocV4, id: PlayerId, f: (p: PlayDocV4['players'][number]) => PlayDocV4['players'][number]): PlayDocV4 =>
-  has(play, id) ? { ...play, players: play.players.map(p => (p.id === id ? f(p) : p)) } : play;
+function resetChecks(play: PlayDocV4, geometry = false, defense = false): PlayDocV4 {
+  const next = { ...play };
+  delete next.hot;
+  if (geometry) delete next.install;
+  if (defense) delete next.releases;
+  return next;
+}
+// A progression belongs to a specific set of jobs. Undo restores the complete prior
+// document. Recreating a removed route is deliberately not a new coach confirmation.
+function withJobs(play: PlayDocV4, assignments: AssignmentV4[]): PlayDocV4 {
+  if (JSON.stringify(assignments) === JSON.stringify(play.assignments)) return play;
+  const routes = (jobs: AssignmentV4[]) => jobs.filter(a => a.kind === 'route' || a.kind === 'motion');
+  return { ...resetChecks(play, JSON.stringify(routes(play.assignments)) !== JSON.stringify(routes(assignments))), assignments, read: [] };
+}
+function mapPlayer(play: PlayDocV4, id: PlayerId, f: (p: PlayDocV4['players'][number]) => PlayDocV4['players'][number]): PlayDocV4 {
+  const before = play.players.find(p => p.id === id);
+  if (!before) return play;
+  const after = f(before);
+  const changed = before.at.x !== after.at.x || before.at.y !== after.at.y ||
+    before.role !== after.role || before.onLine !== after.onLine;
+  if (!changed && before.label === after.label) return play;
+  return { ...(changed ? resetChecks(play, true) : play), players: play.players.map(p => p.id === id ? after : p), read: changed ? [] : play.read };
+}
 
 export const routeOf = (play: PlayDocV4, id: PlayerId): Route | undefined =>
   play.assignments.find((a): a is Route => a.kind === 'route' && a.playerId === id);
@@ -40,14 +61,17 @@ function setJob(play: PlayDocV4, id: PlayerId, job: AssignmentV4): PlayDocV4 {
   if (!has(play, id)) return play;
   const isJob = (a: AssignmentV4) => a.playerId === id && JOB_KINDS.has(a.kind);
   const index = play.assignments.findIndex(isJob);
-  if (index < 0) return { ...play, assignments: [...play.assignments, job] };
-  return { ...play, assignments: play.assignments.flatMap((a, i) => (i === index ? [job] : isJob(a) ? [] : [a])) };
+  if (index < 0) return withJobs(play, [...play.assignments, job]);
+  return withJobs(play, play.assignments.flatMap((a, i) => (i === index ? [job] : isJob(a) ? [] : [a])));
 }
 
 // --- Players ---------------------------------------------------------------------------------------------------
 
 /** Moves one player. His route keeps its shape and moves with him; nobody else's assignment changes. */
 export const movePlayer = (play: PlayDocV4, id: PlayerId, at: Yards): PlayDocV4 => mapPlayer(play, id, p => ({ ...p, at: point(at) }));
+/** Numeric input only snaps the edited axis. Saved formations can have off-grid alignments. */
+export const setAlignmentAxis = (play: PlayDocV4, id: PlayerId, axis: keyof Yards, value: number): PlayDocV4 =>
+  Number.isFinite(value) ? mapPlayer(play, id, p => ({ ...p, at: { ...p.at, [axis]: clampYd(snapYd(value)) } })) : play;
 export const setOnLine = (play: PlayDocV4, id: PlayerId, onLine: boolean): PlayDocV4 => mapPlayer(play, id, p => ({ ...p, onLine }));
 export const setRole = (play: PlayDocV4, id: PlayerId, role: OffenseRole): PlayDocV4 => mapPlayer(play, id, p => ({ ...p, role }));
 export function setLabel(play: PlayDocV4, id: PlayerId, label: string): PlayDocV4 {
@@ -77,8 +101,8 @@ export function templatePoints(routeId: RouteId, side: 'left' | 'right', depth?:
 
 /** Gives the player a library route (replacing any job he had). The resolved shape is stored with the template. */
 export function assignRoute(play: PlayDocV4, id: PlayerId, routeId: RouteId, depth?: number): PlayDocV4 {
-  if (!has(play, id) || !ROUTES[routeId]) return play;
-  if (depth !== undefined && !(Number.isFinite(depth) && depth >= -5 && depth <= 40)) return play;
+  if (!has(play, id) || !Object.prototype.hasOwnProperty.call(ROUTES, routeId)) return play;
+  if (depth !== undefined && !(Number.isFinite(depth) && depth >= minimumRouteDepth(routeId) && depth <= 40)) return play;
   const side = outsideOf(play, id);
   const template: RouteTemplateRef = { routeId, side, interpretation: ROUTE_LIBRARY_VERSION };
   if (depth !== undefined) template.depth = depth;
@@ -129,22 +153,27 @@ export const setProtect = (play: PlayDocV4, id: PlayerId, rule: ProtectionRule):
 export function setMotion(play: PlayDocV4, id: PlayerId, motion: Motion['motion'] | null): PlayDocV4 {
   if (!has(play, id)) return play;
   const rest = play.assignments.filter(a => !(a.kind === 'motion' && a.playerId === id));
-  return { ...play, assignments: motion ? [...rest, { kind: 'motion', playerId: id, motion }] : rest };
+  return withJobs(play, motion ? [...rest, { kind: 'motion', playerId: id, motion }] : rest);
 }
 
 /** Removes the player's job (route, block, protection or run track). His motion, if any, stays. */
 export const removeJob = (play: PlayDocV4, id: PlayerId): PlayDocV4 =>
-  ({ ...play, assignments: play.assignments.filter(a => !(a.playerId === id && JOB_KINDS.has(a.kind))) });
+  withJobs(play, play.assignments.filter(a => !(a.playerId === id && JOB_KINDS.has(a.kind))));
 
 /** Removes everything assigned to the player. */
 export const clearPlayer = (play: PlayDocV4, id: PlayerId): PlayDocV4 =>
-  ({ ...play, assignments: play.assignments.filter(a => a.playerId !== id) });
+  withJobs(play, play.assignments.filter(a => a.playerId !== id));
 
 // --- Play-level ------------------------------------------------------------------------------------------------
 
 export const renamePlay = (play: PlayDocV4, name: string): PlayDocV4 => ({ ...play, name: name.slice(0, LIMITS.nameChars) });
 export const setNotes = (play: PlayDocV4, notes: string): PlayDocV4 => ({ ...play, notes: notes.slice(0, LIMITS.notesChars) });
-export const setBall = (play: PlayDocV4, hash: PlayDocV4['ball']['hash']): PlayDocV4 => ({ ...play, ball: { hash } });
+// The template has its own matchup check. A coach's order must be reconfirmed
+// against a new look or spot. A pure mirror changes neither relative matchup.
+const afterLookChange = (play: PlayDocV4) =>
+  play.read.some(s => s.focus.startsWith('Target ')) ? [] : play.read;
+export const setBall = (play: PlayDocV4, hash: PlayDocV4['ball']['hash']): PlayDocV4 =>
+  play.ball.hash === hash ? play : { ...resetChecks(play), ball: { hash }, read: afterLookChange(play) };
 
 /** Tags from free text: trimmed, lower-cased, de-duplicated, at most 20. */
 export function setTags(play: PlayDocV4, tags: string[]): PlayDocV4 {
@@ -154,14 +183,25 @@ export function setTags(play: PlayDocV4, tags: string[]): PlayDocV4 {
 
 const mirrorX = (p: Yards): Yards => ({ x: -p.x + 0, y: p.y });
 const other = (s: 'left' | 'right') => (s === 'left' ? 'right' : 'left');
+const oppositeRole: Partial<Record<OffenseRole, OffenseRole>> = { LT: 'RT', RT: 'LT', LG: 'RG', RG: 'LG' };
+
+// Only the library's directional formation names are safe to rewrite. Preserve
+// custom play names, jersey labels, roster references and the source id.
+function mirroredName({ name, sourceId }: PlayDocV4['formation']) {
+  if (sourceId !== 'trips-right' && sourceId !== 'trey-right') return name;
+  const base = sourceId === 'trips-right' ? 'Trips' : 'Trey';
+  if (name === base + ' Right') return base + ' Left';
+  if (name === base + ' Left') return base + ' Right';
+  return name;
+}
 
 /** Mirrors the whole play left to right: players, every route, and the stored defense. Ids do not change. */
 export function flipPlay(play: PlayDocV4): PlayDocV4 {
   const flipped: PlayDocV4 = {
     ...play,
-    formation: { ...play.formation, strength: other(play.formation.strength) },
+    formation: { ...play.formation, name: mirroredName(play.formation), strength: other(play.formation.strength) },
     ball: { hash: play.ball.hash === 'middle' ? 'middle' : other(play.ball.hash) },
-    players: play.players.map(p => ({ ...p, at: mirrorX(p.at) })),
+    players: play.players.map(p => ({ ...p, role: oppositeRole[p.role] ?? p.role, at: mirrorX(p.at) })),
     assignments: play.assignments.map(a => {
       if (a.kind !== 'route') return a;
       const route: Route = { ...a, points: a.points.map(mirrorX) };
@@ -169,6 +209,7 @@ export function flipPlay(play: PlayDocV4): PlayDocV4 {
       return route;
     }),
   };
+  if (play.protection) flipped.protection = { ...play.protection, side: other(play.protection.side) };
   if (play.defense) flipped.defense = { ...play.defense, defenders: play.defense.defenders.map(d => ({ ...d, at: mirrorX(d.at) })) };
   return flipped;
 }
@@ -179,20 +220,35 @@ export function flipPlay(play: PlayDocV4): PlayDocV4 {
  */
 export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): PlayDocV4 {
   if (coverageId === null) {
+    if (!play.defense) return play;
     const { defense: _defense, ...rest } = play;
     void _defense;
-    return rest;
+    return { ...resetChecks(rest, false, true), read: afterLookChange(play) };
   }
   const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play)).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
-  return { ...play, defense: { coverageId, frontId: '43-over', alignedBy: DEFENSE_ALIGNMENT_VERSION, defenders } };
+  const defense = { coverageId, frontId: '43-over', alignedBy: DEFENSE_ALIGNMENT_VERSION, defenders };
+  if (JSON.stringify(play.defense) === JSON.stringify(defense)) return play;
+  return { ...resetChecks(play, false, true), defense, read: afterLookChange(play) };
 }
 
-/** Plain words for one assignment, for the panel, the print card and screen readers. */
+export function wrongRouteSide(play: PlayDocV4, route: Route): boolean {
+  const x = play.players.find(p => p.id === route.playerId)?.at.x;
+  return !!route.template && !!x && (x < 0) !== (route.template.side === 'left') &&
+    route.points.some(p => p.x !== 0);
+}
+
+/** A stored path follows its player across the ball. Its old label may no longer fit. */
+export function describeJob(play: PlayDocV4, a: AssignmentV4): string {
+  if (a.kind === 'route' && wrongRouteSide(play, a)) return 'Check route direction';
+  return describeAssignment(a);
+}
+
+/** Plain words for one assignment, independent of the drawing. */
 export function describeAssignment(a: AssignmentV4): string {
   switch (a.kind) {
     case 'route': {
       if (!a.template) return 'Custom route';
-      const def = ROUTES[a.template.routeId];
+        const def = Object.prototype.hasOwnProperty.call(ROUTES, a.template.routeId) ? ROUTES[a.template.routeId] : null;
       const name = def ? def.name : a.template.routeId;
       return a.template.depth === undefined ? name : `${name} at ${a.template.depth} yd`;
     }
@@ -235,7 +291,7 @@ export function playFromConceptV4(teamId: string, concept: Concept, formation: F
     else play = setBlock(play, id, 'unspecified');
   }
   return {
-    play: { ...play, formation: { ...play.formation, strength: strong }, concept: { id: concept.id, family: 'pass' }, read: structuredClone(concept.read), level: concept.minLevel },
+    play: { ...play, formation: { ...play.formation, strength: strong }, concept: { id: concept.id, family: 'pass' }, read: missing.length ? [] : structuredClone(concept.read), level: concept.minLevel },
     missing,
   };
 }

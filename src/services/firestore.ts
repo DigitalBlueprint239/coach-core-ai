@@ -1,6 +1,8 @@
-import { doc, collection, addDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { doc, collection, addDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, runTransaction } from 'firebase/firestore';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { db, auth } from "../firebase";
+import { isStoredPracticeFocus, storedPracticeFocus } from '../coach-workflow/practiceFocus';
+import { isPlaybookV4Enabled } from '../features/playbook2/flags';
 
 // Types
 export interface PracticePlan {
@@ -108,7 +110,7 @@ export function waitForAuth(): Promise<User | null> {
 
 export function onAuthStateChange(listener: (user: User | null) => void): () => void {
   authStateListeners.push(listener);
-  
+
   // Call immediately if auth state is ready
   if (authStateReady) {
     listener(currentUser);
@@ -160,27 +162,45 @@ function requireOnlineWrite(): void {
 export async function savePracticePlan(teamId: string, planData: Omit<PracticePlan, 'id' | 'teamId' | 'createdAt' | 'updatedAt' | 'createdBy'>): Promise<string> {
   const user = getCurrentUser();
   requireOnlineWrite();
+  if (planData.focusPlay !== undefined && !isStoredPracticeFocus(planData.focusPlay)) {
+    throw new Error('Invalid practice play reference.');
+  }
+  const focus = planData.focusPlay && storedPracticeFocus(planData.focusPlay);
   const plan = {
     ...planData,
+    ...(focus ? { focusPlay: focus } : {}),
     teamId,
     createdBy: user.uid,
     createdAt: new Date(),
     updatedAt: new Date()
   };
+  if (focus?.schemaVersion === 4) {
+    if (!isPlaybookV4Enabled()) throw new Error('Revision links are unavailable.');
+    // Keep the playbook code lazy. Reading the exact revision in the transaction prevents a
+    // concurrent deletion or retention prune from racing the handoff into a newly saved plan.
+    const { loadPlayRevisionV4 } = await import('../features/playbook2/playStoreV4');
+    const ref = doc(collection(db, 'practicePlans'));
+    await runTransaction(db, async tx => {
+      const play = await loadPlayRevisionV4(teamId, focus.playId, focus.revision, tx);
+      if (play.name !== focus.playName) throw Object.assign(new Error('Play reference mismatch.'), { code: 'invalid-revision' });
+      tx.set(ref, plan);
+    });
+    return ref.id;
+  }
   const docRef = await addDoc(collection(db, 'practicePlans'), plan);
   return docRef.id;
 }
 
 export async function getPracticePlans(teamId: string): Promise<PracticePlan[]> {
   getCurrentUser(); // Ensure authenticated
-  
+
   try {
     const q = query(
       collection(db, 'practicePlans'),
       where('teamId', '==', teamId),
       orderBy('createdAt', 'desc')
     );
-    
+
     const querySnapshot = await getDocs(q);
     return querySnapshot.docs.map(doc => ({
       id: doc.id,
@@ -231,14 +251,14 @@ const isPlayV2Doc = (data: unknown) => {
 
 export async function getPlays(teamId: string): Promise<Play[]> {
   getCurrentUser(); // Ensure authenticated
-  
+
   try {
     const q = query(
       collection(db, 'plays'),
       where('teamId', '==', teamId),
       orderBy('createdAt', 'desc')
     );
-    
+
     const querySnapshot = await getDocs(q);
     return querySnapshot.docs
       .filter(doc => !isPlayV2Doc(doc.data()))
@@ -267,20 +287,27 @@ export async function deletePlay(teamId: string, playId: string): Promise<void> 
 }
 
 // REAL-TIME SUBSCRIPTIONS
-export function subscribeToPracticePlans(teamId: string, callback: (plans: PracticePlan[]) => void) {
+export function subscribeToPracticePlans(
+  teamId: string, callback: (plans: PracticePlan[]) => void, onUnavailable?: (reason: string) => void,
+) {
   const q = query(
     collection(db, 'practicePlans'),
     where('teamId', '==', teamId),
     orderBy('createdAt', 'desc')
   );
 
-  return onSnapshot(q, (snapshot) => {
-    const plans = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    })) as PracticePlan[];
+  return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
+    if (snapshot.metadata.fromCache) {
+      onUnavailable?.('Waiting for the server to verify saved plans. Reconnect if offline.');
+      return;
+    }
+    const plans = snapshot.docs
+      .filter(d => !d.metadata.hasPendingWrites && d.data().teamId === teamId)
+      .map(d => ({ ...d.data(), id: d.id }) as PracticePlan);
     callback(plans);
-  });
+  }, error => onUnavailable?.(error.code === 'permission-denied' || error.code === 'unauthenticated'
+    ? 'Could not verify owner access to saved plans. Check your account and team.'
+    : 'Could not load saved plans. Reconnect and try again.'));
 }
 
 export function subscribeToPlays(teamId: string, callback: (plays: Play[]) => void) {

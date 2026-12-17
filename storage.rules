@@ -12,28 +12,34 @@ service firebase.storage {
     }
 
     function ownsTeam(teamId) {
-      return signedIn() &&
-        firestore.get(/databases/(default)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+      let team = firestore.get(/databases/(default)/documents/teams/$(teamId)).data;
+      return signedIn() && team.ownerId == request.auth.uid && team.get('archived', false) == false;
     }
 
-    function ownsPlay(playId) {
-      return signedIn() &&
-        ownsTeam(firestore.get(/databases/(default)/documents/plays/$(playId)).data.teamId);
+    // A deleted parent ID can be reused. Bind each object to its original team
+    // in customMetadata.teamId, and check the parent still belongs to that team.
+    // Unbound legacy files require independent provenance review by an admin.
+    function ownsPracticePlan(planId, teamId) {
+      let plan = firestore.get(/databases/(default)/documents/practicePlans/$(planId)).data;
+      return signedIn() && teamId is string && teamId.size() > 0 &&
+        plan.teamId == teamId && ownsTeam(plan.teamId);
     }
 
-    function ownsPracticePlan(planId) {
-      return signedIn() &&
-        ownsTeam(firestore.get(/databases/(default)/documents/practicePlans/$(planId)).data.teamId);
+    // Re-upload can use the same operation as a new upload. Check the existing
+    // object on every write, regardless of the SDK operation name.
+    function preservesBinding() {
+      return resource == null || resource.metadata.get('teamId', '') == request.resource.metadata.teamId;
     }
 
     // Published canonical plays are immutable in Firestore. Their associated
     // Storage media must not remain owner-editable, or the published play could
     // be silently tampered with through an authorized file overwrite/delete.
     // This performs exactly two distinct cross-service reads (play + team).
-    function canModifyPlayMedia(playId) {
+    function ownsPlayMedia(playId, teamId, writing) {
       let play = firestore.get(/databases/(default)/documents/plays/$(playId)).data;
-      return signedIn() && ownsTeam(play.teamId) &&
-        (play.get('schemaVersion', 0) != 3 || play.get('status', '') == 'draft');
+      return signedIn() && teamId is string && teamId.size() > 0 &&
+        play.teamId == teamId && ownsTeam(play.teamId) &&
+        (!writing || play.get('schemaVersion', 0) != 3 || play.get('status', '') == 'draft');
     }
 
     // These are maximum accepted metadata sizes and declared MIME types, not malware/content
@@ -71,16 +77,17 @@ service firebase.storage {
     // Check BOTH associated practice plan and its owning team. Two Firestore document
     // accesses at most per request, within the Storage rules limit.
     match /practice-plans/{planId}/attachments/{fileName} {
-      allow get: if ownsPracticePlan(planId);
-      allow create, update: if ownsPracticePlan(planId) && safeDocument(10 * 1024 * 1024);
-      allow delete: if ownsPracticePlan(planId);
+      allow get, delete: if ownsPracticePlan(planId, resource.metadata.get('teamId', ''));
+      allow create, update: if ownsPracticePlan(planId, request.resource.metadata.get('teamId', '')) &&
+        preservesBinding() && safeDocument(10 * 1024 * 1024);
     }
 
     // Play diagrams / static media. Film-video sharing needs its own reviewed model.
     match /plays/{playId}/media/{fileName} {
-      allow get: if ownsPlay(playId);
-      allow create, update: if canModifyPlayMedia(playId) && safeImage(10 * 1024 * 1024);
-      allow delete: if canModifyPlayMedia(playId);
+      allow get: if ownsPlayMedia(playId, resource.metadata.get('teamId', ''), false);
+      allow create, update: if ownsPlayMedia(playId, request.resource.metadata.get('teamId', ''), true) &&
+        preservesBinding() && safeImage(10 * 1024 * 1024);
+      allow delete: if ownsPlayMedia(playId, resource.metadata.get('teamId', ''), true);
     }
 
     // Deny everything else by default, including unknown folders, broad lists,

@@ -1,0 +1,43 @@
+.pb4 .oc-panel{margin:1rem 1rem 0;min-width:0;color:var(--pb-ink);font-size:.9rem;line-height:1.4;overflow-wrap:anywhere;border:1px solid var(--pb-border);background:white;border-radius:var(--pb-radius);container-type:inline-size}
+.oc-head,.oc-tabs,.oc-rush,.oc-tabs button,.oc-rush button{display:flex;align-items:center;gap:.4rem}
+.oc-head{padding:.6rem .8rem;justify-content:space-between;flex-wrap:wrap}
+.oc-tabs,.oc-rush{flex-wrap:wrap;min-width:0}
+.oc-tabs button,.oc-rush button{flex:1;min-height:42px;padding:.4rem .7rem;color:var(--pb-sheet);border-radius:.42rem;border:1px solid #cddaea;justify-content:center;font-weight:700;background:white;cursor:pointer}
+.oc-tabs button:hover,.oc-rush button:hover{background:#edf4fb}
+.oc-tabs button[aria-expanded=true]{background:var(--pb-sheet);color:white;border-color:var(--pb-sheet)}
+.oc-tabs button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.oc-rush button[aria-pressed=true]{background:#ffebd8;color:#903307;border-color:#e88435}
+.oc-summary{font-weight:700;color:#305475;font-size:.87rem}
+.oc-body{padding:.9rem;border-top:1px solid var(--pb-border)}
+.oc-body .qb-panel,.oc-body .cc-climb{margin:0}
+.oc-fields{display:flex;flex-wrap:wrap;align-items:end;gap:.65rem}
+.oc-fields label,.oc-fields>div{flex:1 1 10rem;min-width:0;font-weight:650;display:grid;gap:.2rem;color:var(--pb-sheet)}
+.oc-fields>div{flex-basis:16rem}
+.pb4 .oc-fields select{min-width:0;width:100%;min-height:42px;font-size:.94rem}
+.oc-hot{margin-top:.85rem;border-top:1px solid var(--pb-border);padding-top:.85rem}
+.oc-defense p{font-size:.87rem;color:#435a72;margin:.5rem 0 .25rem}
+.oc-hot .oc-fields,.oc-hot>button{margin-top:.5rem}
+.oc-checks{background:#fff6e8;border-top:1px solid #f3d5a6;color:#763607;padding:.55rem .9rem;border-radius:0 0 var(--pb-radius) var(--pb-radius)}
+.oc-checks p{margin:0}
+.oc-checks p+p{margin-top:.3rem}
+@container(max-width:510px){
+  .oc-tabs{width:100%}
+  .oc-tabs button{padding:.4rem;font-size:.87rem}
+  .oc-tabs button svg:last-child{display:none}
+  .oc-summary{font-size:.8rem}
+  .oc-head,.oc-body{padding:.65rem}
+}
+@container(max-width:350px){
+  .oc-tabs{gap:.2rem}
+  .oc-tabs button{padding:.4rem .2rem;font-size:.8rem}
+  .oc-tabs button svg{display:none}
+}
+@media(max-width:650px){.pb4 .oc-panel{margin:.7rem .65rem 0}}
+@media print{
+ .pb4-print .pb4-system-card .pb2-sheet{max-height:33vh}
+ .pb4-print .pb4-system-card .pb4-card-table{margin-top:3pt;font-size:9.5pt}
+ .pb4-print .pb4-system-card .pb4-card-table :is(th,td){padding:1.65pt 5pt}
+ .pb4-print .pb4-system-card .pb4-card-status{font-size:9.5pt;margin-bottom:4pt}
+ .pb4-print .pb4-system-card .pb4-card-meta{margin:2pt 0 4pt;font-size:9.5pt}
+ .pb4-print .pb4-system-card .pb4-card-read{font-size:9.5pt}
+}

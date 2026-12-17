@@ -1,0 +1,75 @@
+.ccp[open]{display:flex;flex-direction:column}
+.ccp header,.ccp nav,.ccp-controls,.ccp-scrub,.ccp-stops,.ccp-trace>div,.ccp-sources{display:flex;align-items:center;gap:8px}
+.ccp header{padding:12px 22px;border-bottom:1px solid var(--edge);justify-content:space-between}
+.ccp header div{display:flex;align-items:center;gap:17px}
+.ccp header b{font-size:13px;letter-spacing:.13em;color:var(--signal)}
+.ccp header span{font-size:17px;letter-spacing:-.03em;font-weight:700}
+.ccp nav{padding:0 19px;gap:25px}
+.ccp.ccr nav button{border:0;border-bottom:3px solid transparent;padding:0 9px;border-radius:0;background:transparent;min-height:57px;color:#c7d7e6;font-size:15px}
+.ccp.ccr nav button[aria-pressed=true]{color:white;border-bottom-color:var(--signal)}
+.ccp nav button span{color:#a5bbd1;font-size:11px}
+.ccp nav button[aria-pressed=true] span{color:var(--signal)}
+.ccp-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(288px,23vw,354px);flex:1;min-height:0;border-top:1px solid var(--edge)}
+.ccp main{min-width:0;display:flex;flex-direction:column}
+@media(min-width:861px) and (min-height:571px){
+ .ccp-layout{grid-template-rows:minmax(0,1fr)}
+ .ccp main{min-height:0}
+}
+.ccp-stage{background:#142439;flex:1;min-height:264px;position:relative;overflow:hidden}
+.ccp-stage [role]{color:white}
+.ccp-stage div[role]{position:absolute;inset:45% 10% auto;text-align:center}
+.ccp-deck{padding:10px 22px 20px;border-top:1px solid var(--edge)}
+.ccp-scrub{font:600 13px/1.4 ui-monospace,monospace;gap:16px;margin-bottom:5px}
+.ccp-scrub input{flex:1;accent-color:var(--signal);height:29px;min-width:20px;cursor:pointer}
+.ccp-scrub span:last-child{color:#c3d3e6}
+.ccp-controls button{padding:5px}
+.ccp .ccp-controls .ccr-play{min-width:57px}
+.ccp-controls select:last-child{margin-left:auto}
+.ccp-stops{margin-top:15px}
+.ccp-stops button,.ccp-sources button{flex:1}
+.ccp-stops span{font-size:11px;opacity:.85}
+.ccp aside{border-left:1px solid var(--edge);padding:24px;background:#101c2b;overflow:auto}
+.ccp-roles,.ccp-rule{text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:.11em;color:var(--signal)}
+.ccp h2{font-size:clamp(23px,1.85vw,30px);letter-spacing:-.046em;margin:5px 0 9px;line-height:1.16}
+.ccp p{color:#c0d0e0;font-size:14px;line-height:1.55}
+.ccp-rule{border-top:1px solid #33465a;color:#c4d7ee;margin:21px 0 12px;padding-top:18px}
+.ccp-trace>div{justify-content:space-between}
+.ccp-sources{margin:0 0 14px}
+.ccp .ccp-sources button{font-size:12px;min-height:35px;padding:4px}
+.ccp-trace a{color:#95dafa;display:flex;align-items:center;gap:3px}
+.ccp-trace>svg{width:100%;height:clamp(110px,20vh,218px);display:block;margin:10px 0;border-radius:6px;background:linear-gradient(#18304980 1px,transparent 1px),linear-gradient(90deg,#18304980 1px,transparent 1px),#0a1522;background-size:22px 22px}
+.ccp-key{color:#7ddcff;font-size:13px}
+.ccp-key span+span{color:#ffac88}
+.ccp-trace small{color:#b1c6d8;font-size:12px;display:block;margin:7px 0 14px}
+.ccp-trace button{width:100%}
+.ccp .ccp-note{font-size:12px;margin-top:14px;color:#acbfd3}
+@media(max-width:1030px){
+ .ccp aside{padding:16px}
+ .ccp-stops button{flex-direction:column;gap:2px;padding:5px}
+ .ccp-controls{gap:4px;flex-wrap:wrap}
+ .ccp-deck{padding:8px 12px 12px}
+}
+@media(max-width:860px),(max-height:570px){
+ .ccp-layout{display:block}
+ .ccp-stage{flex:none;height:clamp(264px,54vw,55vh)}
+ .ccp aside{border-left:0;border-top:1px solid var(--edge);overflow:visible}
+ .ccp header b{display:none}
+ .ccp header{padding:10px}
+ .ccp nav{padding:0 5px;gap:3px;justify-content:space-around}
+ .ccp.ccr nav button{min-height:48px;padding:0 3px;font-size:13px}
+ .ccp nav button span{display:none}
+ .ccp-controls select:last-child{margin-left:0}
+ .ccp-controls{justify-content:center}
+ .ccp-stops{gap:4px;margin-top:9px}
+}
+@media(max-width:520px){
+ .ccp header span{font-size:14px}
+ .ccp header button,.ccp .ccp-stops button,.ccp.ccr nav button{font-size:12px;padding-inline:4px}
+ .ccp header{gap:4px}
+ .ccp nav{display:grid;grid-template-columns:1.65fr .92fr 1fr 1fr}
+ .ccp.ccr nav button{white-space:normal}
+ .ccp-deck{padding:4px 6px 9px}
+ .ccp-controls select{font-size:12px}
+ .ccp-stage{height:39vh}
+ .ccp-controls{max-width:325px;margin:auto}
+}

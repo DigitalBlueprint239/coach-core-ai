@@ -1,6 +1,6 @@
 # Smart Playbook — canonical play schema v4
 
-Status: **implemented behind tests, not wired into the editor, not deployed.** Owner approved the direction on
+Status: **owner-only editor integrated locally behind REACT_APP_ENABLE_PLAYBOOK_V4, off by default.** No deployment. Owner approved the direction on
 2026-11-10. This file is the single authoritative description of the contract. Code:
 `src/football-core/playDocumentV4.ts`, `src/football-core/interpretations/v1.ts`,
 `src/features/playbook2/playStoreV4.ts`, `firestore.rules`.
@@ -160,15 +160,53 @@ migration, history, deletion and publishing against an in-memory store.
 
 | Consumer | Depends on | State |
 |---|---|---|
-| Package 3 editor (route editing, duplicate, delete, print) | `PlayDocV4`, `resolveGeometry`, `playStoreV4` | Not started; the editor still reads v2/v3. |
+| Package 3 editor (route editing, duplicate, delete, print) | `PlayDocV4`, `resolveGeometry`, `playStoreV4` | #135, integrated locally on #137. Legacy imports create copies. |
 | Package 4 football checks | `formationOf(play)` feeds the existing legality and eligibility checks | Available. |
-| Package 5 timeline and 2D playback | `resolveGeometry` | Not started. |
-| Package 5 advisory | Must send a v4 play, never mutate one | Not started. |
+| Package 5 timeline and 2D playback | `resolveGeometry` | #137, nominal route playback. Blocks and motion are static. |
+| Package 5 advisory | Read-only projection | #137, policy and projection code only. No live endpoint. |
+| Practice | `practicePlans/{id}.focusPlay` → `plays/{playId}/revisions/{revision}` | Owner-only read-only card, gated by the v4 flag. No publication. |
 | 3D experiment (#95) | Must be ported to `resolveGeometry`; its own pixel model is not canonical | Not started. |
 | Security PRs #122 / #123 / #128 | Merged into this branch (2026-11-11): owner-scoped Storage rules, v3 draft-only publishing guard, profile and waitlist hardening. This PR now supersedes #128 for the combined ruleset. | Integrated; both emulator suites run on this PR. |
 | Production | No v4 write reaches production until the rules in this branch are released through the approved rules gate. | Blocked on owner approval. |
 
-## 7. Not in this change
+## 7. Local integration and recovery
 
-Editor wiring, route-editing UI, print, playback, roster links, player or public access to published plays, and
-any production deployment.
+The editor verifies an owner before mounting. Team selection is a per-account preference. The server must
+confirm membership at the start of each session. A fresh membership change or subscription error replaces
+or clears the current team. An already verified session can keep editing during a temporary disconnect.
+
+Local keys have the form `pb4:recovery:1:{escapedUid}:{escapedTeamId}:{sessionUUID}`. The envelope holds
+`version: 1`, uid, teamId, updatedAt (epoch milliseconds), the v4 document and the source. Stored sources
+carry an id and positive base revision matching the document. A new source may identify a v2/v3 original.
+Only valid tactical edits update the local copy. Recovery copies to a separate key before removing an
+unchanged old value. Storage errors leave an in-memory edit and an explicit warning. No automatic upload.
+The old single key is read only for unambiguous, matching scopes. Old unowned v1/v2 data is left untouched.
+Local storage is readable by someone with access to the browser profile. Sign-out isolates the app view,
+but retains drafts for recovery. Use synthetic data on shared test devices.
+
+Create and update require an explicit expected team and a server transaction. Updates check the base
+revision. Delete verifies the confirmed revision and retained history in a transaction. A switched editor
+ignores a late result. If a save was already sent when leaving, recheck the team library before retrying
+an outstanding draft. A successful commit can outlive its original screen.
+
+A v4 practice link stores only `{schemaVersion: 4, playId, playName, revision}`. The containing plan supplies
+teamId. A plan transaction checks the exact stored copy and name. Reopening verifies the envelope and nested
+document again. Deletion or retention pruning may invalidate the link. A missing revision never resolves to
+the latest play. V3 references remain unversioned. Client validation is separate from owner-only rules,
+which do not yet enforce the nested reference shape. No roster, player, public, provider or release access
+is added. See [local acceptance evidence](../evidence/v4-recovery/README.md).
+
+### Optional offensive calls on a V4 revision
+
+The following fields are optional and scoped to one private play revision. A previous V4 document with none of these fields keeps its original progression checksum. A document with these fields requires a current editor for staff review. Older editors may display only the underlying jobs. Never publish a teaching draft on the strength of structural validation.
+
+| Field | Meaning and invalidation |
+| --- | --- |
+| `install: {id,version:1}` | An explicit staff example. Reopening compares every receiver's saved template and path with the versioned call. Assignment and position edits can remove eligibility for the example. The play name is never evidence of the concept. |
+| `defense.rotation` | Optional post-snap coverage ID. The stored coverage and all saved marker coordinates remain pre-snap. |
+| `defense.pressureIds` | Set of distinct stored SAM, MIKE and WILL IDs for an additional rush on the pass example. The order of the IDs does not matter. A new defensive look clears the old adjustment. |
+| `protection: {kind,side,pointId?}` | Full slide, half slide or big on big. The last uses the selected linebacker ID. The call supplements individual protection assignments. A conflicting manual job stops the projection. A flip mirrors the side and preserves the IDs. |
+| `hot: {playerId,defenderId,key}` | A conditional short-route answer tied to the declared rusher and current drawing checksum. This is separate from the base progression. The checksum prevents accidental reuse after edits and provides no authentication. |
+| `releases: [{playerId,partnerId,defenderId,linebackerId}]` | At most two disjoint releases. Each references two line IDs, a down defender and a second-level defender. An edit to the front clears releases. Reopening a stale pairing pauses that run. A mirror keeps all IDs. |
+
+Staff calls are saved by the existing whole-document revision writer. They grant no access. No fields are added to the team record, browser-only legacy drawings or published library. Existing size limits still apply. See [offensive system verification](../evidence/offensive-system/README.md).

@@ -1,0 +1,64 @@
+.draft-launch { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+body:has(.draft-editor[open]) { overflow:hidden }
+dialog.draft-editor {
+  width:min(990px,97vw); min-height:0; max-height:96dvh; box-sizing:border-box;
+  padding:0; border:0; border-radius:16px; color:var(--cc-ink); background:white;
+  --pb-font-ui:var(--cc-font); font:500 14px/1.45 var(--pb-font-ui);
+}
+.draft-editor[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+.draft-editor::backdrop { background:rgb(4 8 15 / .7) }
+.draft-editor :is(h2,p) { margin:0 }
+.draft-editor p { color:#4b596d; font-size:14px }
+.draft-editor :is(button,input,select,textarea) {
+  font:inherit; min-height:44px; background:white; color:var(--cc-navy); border-radius:8px;
+  border:1px solid #abbac7; padding:8px 11px; max-width:100%;
+}
+.draft-editor :is(input,select,textarea) { width:100%; font-weight:500; font-size:16px }
+.draft-editor button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:650;
+  cursor:pointer; line-height:1.2;
+}
+.draft-editor button:hover:not(:disabled) { border-color:var(--cc-link); background:#edf9f8 }
+.draft-editor button:disabled { color:#596578; background:#f3f5f7; border-color:#dae1e9; cursor:default }
+.draft-editor button.draft-cta:not(:disabled) { background:var(--cc-action); border-color:transparent; color:var(--cc-black) }
+.draft-editor button.draft-cta:hover:not(:disabled) { background:#ff964a }
+.draft-editor :focus-visible { outline:3px solid #1a65cb; outline-offset:2px }
+.draft-head,.draft-foot,.draft-tools,.draft-meta { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.draft-head { padding:9px 20px; background:var(--cc-navy); color:white; gap:16px }
+.draft-head h2 { font-size:19px }
+.draft-head span { color:var(--cc-teal); font-weight:600 }
+.draft-head button { background:none; color:white; border:1px solid transparent; margin-left:auto }
+.draft-head button:hover:not(:disabled) { color:var(--cc-navy) }
+.draft-body { display:grid; gap:16px; padding:18px 22px; overflow:auto; overscroll-behavior:contain }
+.draft-meta { align-items:end }
+.draft-meta label { flex:1 1 225px }
+.draft-layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(285px,1fr); gap:20px }
+.draft-layout > div { display:grid; align-content:start; gap:10px }
+.draft-tools button:last-child { margin-left:auto }
+.draft-editor .pb4-sheet { border-radius:10px; width:100%; max-height:55vh; background:var(--pb-sheet) }
+.draft-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; border-bottom:1px solid #dae1e9; padding-bottom:12px }
+.draft-editor label { display:grid; gap:4px; font-weight:650; min-width:0 }
+.draft-editor .draft-wide { grid-column:1 / -1 }
+.draft-editor label.draft-check { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:36px }
+.draft-editor .draft-check input { margin:0; height:21px; width:21px; min-height:0; accent-color:var(--cc-link) }
+.draft-editor .qb-panel { margin:0 }
+.draft-editor details { display:grid; gap:12px }
+.draft-editor summary { cursor:pointer; padding:10px 0; color:#116d67; font-size:15px; font-weight:650 }
+.draft-foot { border-top:1px solid #dae1e9; padding:12px 20px; background:var(--cc-white) }
+.draft-foot div { flex:1 1 200px; overflow-wrap:anywhere }
+@media(max-width:720px) {
+  dialog.draft-editor { width:100%; max-width:100%; height:100dvh; max-height:100dvh; border-radius:0 }
+  .draft-layout { grid-template-columns:minmax(0,1fr) }
+  .draft-layout > div,.draft-layout,.draft-body { min-width:0 }
+  .draft-body { padding:12px; grid-template-columns:minmax(0,1fr) }
+  .draft-head,.draft-foot { padding:8px 12px }
+  .draft-foot div { flex-basis:100% }
+  .draft-foot button { flex:1 0 auto }
+  .draft-editor :is(.draft-tools,.draft-foot) button { font-size:13px; padding:7px }
+  .draft-editor :is(.draft-tools,.draft-foot) button svg { display:none }
+  .draft-editor .pb4-sheet { max-height:none }
+}
+@media(max-height:475px) {
+  .draft-head { padding-block:2px }
+  .draft-foot { padding-block:4px }
+}

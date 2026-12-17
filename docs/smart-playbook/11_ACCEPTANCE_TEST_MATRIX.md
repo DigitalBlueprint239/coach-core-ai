@@ -1,5 +1,22 @@
 # 11 — Acceptance Test Matrix
 
+## Local addendum · 2026-12-12
+
+See [the test record](../evidence/v4-recovery/README.md) for commands, screenshots and known gaps. This is
+evidence against the stacked candidate, independent of the older milestones below. U = app tests, R = emulator
+rules, B = local Chrome with emulated services. No new staging, device or coaching sign-off.
+
+| Journey | Observed | Remaining gate |
+|---|---|---|
+| Identity and recovery | U/R/B · create account and team, sign out, switch account, restore on return, reject non-owner | Session expiry, independent staging and real-device checks |
+| Run game | U/B · save and reload a manual combination block and stored defensive look | Reviewed Inside Zone template, event and assignment geometry, AT-09 and AT-24 |
+| Passing and practice | U/B · keyboard routes, playback, Letter print, pin revision 1, edit revision 2, reopen exact card | Protection/read teaching, AT-20–23, live practice, lessons |
+| Conflict | U/R/B · concurrent owner tabs, no silent replacement, local alternative survives | Multi-coach authorization remains closed |
+| Access and failure | U/R/B · quota and stale async handlers in tests, offline editing in browser, expired/deleted link never substitutes head | Cold offline start, media, 3D initialization, device and assistive technology tests |
+| AI, player publication and film | Existing policy and owner-only snapshot tests only | No live model, player access or film acceptance claimed |
+
+## Earlier milestones
+
 Proof types: **U** unit (Vitest) · **R** rules emulator · **B** browser/E2E (Playwright, to be added) · **S** staging
 walkthrough with evidence · **C** coach review (named reviewer) · **P** performance capture. Status: ✅ passing
 (link) · ☐ not yet written.
@@ -53,3 +70,7 @@ walkthrough with evidence · **C** coach review (named reviewer) · **P** perfor
 | AT-61 | V18 | Offline view + edit + resync | B | ☐ |
 | AT-62 | V22 | Accessibility audit (keyboard, contrast, reduced motion) | B+C | ☐ |
 | AT-90 | workflow | Create→save→reload→change formation→keep assignments→defense→2D play→3D→pause/resume→teaching summary→quiz→export→reopen on second device | B | ☐ (end-state E2E) |
+
+## December 13 local evidence · partial gates
+
+See the [rehearsal report](../agent-handoff/CURRENT_STATE.md). The v4 editor, stored Inside Zone draft, assignment check, revision-pinned practice and read-only comparison were exercised using local emulators. Chrome tested a lazy camera lift, six available camera controls, reduced motion, resizing, interrupted mounts, context loss and 2D recovery. Unit checks cover coordinate samples, headings, handoff, incompatible edits and practice reference errors. No gate for approved content, external player use, complete 3D, hardware performance, staging or launch was closed.

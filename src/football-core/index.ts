@@ -8,7 +8,7 @@ export { isPublishable } from './verification';
 export { mirrorFormation, slotsFor, strengthOf, validateFormation } from './formations';
 export { DEFAULT_RULE_PROFILE, RULE_PROFILES, ruleProfile } from './rules';
 export type { RuleProfile } from './rules';
-export { ROUTES, routePath } from './routes';
+export { ROUTES, routePath, minimumRouteDepth } from './routes';
 export { applyConcept } from './concepts';
 export type { AppliedConcept, ConceptRoute } from './concepts';
 export { alignDefense } from './defense';
@@ -53,7 +53,7 @@ export {
   DEFENSE_ALIGNMENT_VERSION, ROUTE_LIBRARY_VERSION, addRoutePoint, assignRoute, clearPlayer, describeAssignment, flipPlay, jobOf,
   motionOf, movePlayer, moveRoutePoint, outsideOf, playFromConceptV4, removeJob, removeRoutePoint, renamePlay, routeOf, setBall,
   setBlock, setDefense, setLabel, setMotion, setNotes, setOnLine, setProtect, setRole, setRouteDepth, setRoutePoints, setTags,
-  snapYd, templatePoints,
+  setAlignmentAxis, snapYd, templatePoints,
 } from './playEditsV4';
 export { CROWDED_FINISH_YD, checkPlayV4 } from './checksV4';
 export type { PlayFinding } from './checksV4';

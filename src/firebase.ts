@@ -3,6 +3,7 @@ import { getAuth, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import { getAnalytics, type Analytics } from 'firebase/analytics';
+import { checkFirebaseSetup } from './startup';
 
 // Firebase configuration from environment variables
 const firebaseConfig = {
@@ -15,7 +16,8 @@ const firebaseConfig = {
   measurementId: import.meta.env.REACT_APP_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
+// Check the effective options before any SDK starts, including the local emulator build.
+checkFirebaseSetup(firebaseConfig);
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 // Initialize Firebase services

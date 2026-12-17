@@ -9,11 +9,11 @@ service cloud.firestore {
     function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     // Helper function to check if user is the team owner (coach)
     function isTeamOwner(teamId) {
-      return isAuthenticated() &&
-        get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+      let team = get(/databases/$(database)/documents/teams/$(teamId)).data;
+      return isAuthenticated() && team.ownerId == request.auth.uid && team.get('archived', false) == false;
     }
 
     // Admins (waitlist and user-profile access). The email must be verified: anyone can create an
@@ -29,32 +29,54 @@ service cloud.firestore {
         ];
     }
 
-    // Teams collection
-    match /teams/{teamId} {
-      // The owner and listed members can read the team. Checked on the team document itself (not with get())
-      // so the app's "my teams" query (memberIds array-contains uid) can be proven by the rules.
-      // Denied: "Only the coach can access this team."
-      allow read: if isAuthenticated() &&
-        (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+    // A trusted administrator provisions only { name, ownerId } for each existing
+    // non-owner. Keeping this in a separate document protects legacy teams too.
+    match /teamMemberships/{uid}/entries/{teamId} {
+      allow read: if isAuthenticated() && request.auth.uid == uid;
+      allow delete: if isAuthenticated() &&
+        (request.auth.uid == uid || isTeamOwner(teamId)) &&
+        !(uid in getAfter(/databases/$(database)/documents/teams/$(teamId)).data.memberIds);
+    }
 
-      // Coaches can create teams; they become the owner and the only member
-      // Denied: "Only authenticated coaches can create teams."
-      allow create: if isAuthenticated() &&
+    match /teams/{teamId} {
+      function membershipRemoved(uid) {
+        return uid != resource.data.ownerId && uid in resource.data.memberIds &&
+          request.resource.data.memberIds == resource.data.memberIds.removeAll([uid]) &&
+          !existsAfter(/databases/$(database)/documents/teamMemberships/$(uid)/entries/$(teamId));
+      }
+      function ownerEdit() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let removed = before.memberIds.removeAll(after.memberIds);
+        return before.ownerId == request.auth.uid && after.ownerId == before.ownerId &&
+          after.memberIds is list && request.auth.uid in after.memberIds &&
+          after.get('archived', false) is bool && (
+            // Archive and restore never mutate the team identity, playbook or members.
+            (after.diff(before).affectedKeys().hasOnly(['archived', 'updatedAt']) &&
+              after.get('archived', false) != before.get('archived', false)) ||
+            (before.get('archived', false) == false && after.get('archived', false) == false &&
+              (after.memberIds == before.memberIds || (removed.size() == 1 && membershipRemoved(removed[0]))))
+          );
+      }
+
+      // Firestore grants reads of whole documents, including playbook and old contact data.
+      allow read: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      // Approval is a server-issued Auth claim. A self-edited profile cannot confer it.
+      allow create: if isAuthenticated() && request.auth.token.email_verified == true &&
+        request.auth.token.get('coachApproved', false) == true &&
+        request.resource.data.keys().hasOnly(['name', 'code', 'ownerId', 'memberIds', 'createdAt', 'updatedAt']) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 &&
+        request.resource.data.name.size() <= 120 &&
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.memberIds == [request.auth.uid];
 
-      // Only team owners can update team data, and ownership cannot be handed over by an update
-      // Denied: "Only the coach can modify this team."
-      allow update: if isTeamOwner(teamId) &&
-        request.resource.data.ownerId == resource.data.ownerId &&
-        // An owner must stay a member. Otherwise the app's memberIds query
-        // would hide the team even from its owner after a malformed update.
-        request.resource.data.memberIds is list &&
-        request.auth.uid in request.resource.data.memberIds;
+      allow update: if isAuthenticated() && (ownerEdit() ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds']) &&
+          membershipRemoved(request.auth.uid)));
 
-      // Only team owners can delete teams
-      // Denied: "Only the coach can delete this team."
-      allow delete: if isTeamOwner(teamId);
+      // No client hard delete. The owner can explicitly archive and restore instead.
+      allow delete: if false;
     }
 
     // Practice Plans collection
@@ -223,7 +245,7 @@ service cloud.firestore {
       return [
         'admin', 'isAdmin', 'adminRole', 'claims', 'customClaims',
         'permissions', 'roles', 'role', 'accessLevel', 'entitlements',
-        'coachCoreVerified', 'verified', 'approved', 'subscriptionTier',
+        'coachCoreVerified', 'coachApproved', 'verified', 'approved', 'subscriptionTier',
         'billing', 'paymentStatus'
       ];
     }

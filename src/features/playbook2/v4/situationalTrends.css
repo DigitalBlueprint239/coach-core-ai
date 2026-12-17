@@ -1,0 +1,29 @@
+.pb4 .fbt { padding: 1.1rem var(--fbl-pad) 2rem; font-variant-numeric: tabular-nums; }
+.fbt-levels { display: flex; gap: .25rem; padding: .25rem; background: var(--pb-workspace); border-radius: 9px; margin-bottom: 1rem; }
+.pb4 .fbt-levels button { flex: 1; min-height: 44px; color: var(--pb-ink); border: 0; background: transparent; border-radius: 6px; font-size: .88rem; font-weight: 600; padding: .25rem; }
+.pb4 .fbt-levels button[aria-pressed=true] { color: #fff; background: var(--pb-sheet); }
+.pb4 .fbt p { color: var(--pb-ink-2); font-size: .88rem; margin: .75rem 0; line-height: 1.55; }
+.fbt-title, .fbt-split { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .3rem; }
+.fbt-title span { font-size: .825rem; color: var(--pb-ink-2); }
+.fbt-controls { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .65rem; margin: 1rem 0 1.35rem; }
+.pb4 .fbt-controls label { display: grid; gap: .3rem; font-size: .8rem; font-weight: 600; }
+.pb4 .fbt-controls select { min-width: 0; width: 100%; font-size: .94rem; padding: 0 .45rem; min-height: 44px; color: var(--pb-ink); background-color: var(--pb-surface); border-radius: 7px; border: 1px solid #b9c3ce; }
+.fbt-split { color: #124997; font-size: .9rem; font-weight: 600; }
+.fbt-split b { font-size: 1.5rem; }
+.fbt-split span:last-child { color: #904020; }
+.fbt-bar { background: #d97637; margin-top: .4rem; height: .85rem; border-radius: 4px; overflow: hidden; }
+.fbt-bar div { background: #1756a7; height: 100%; }
+.pb4 .fbt table { border-collapse: collapse; width: 100%; font-size: .9rem; color: var(--pb-ink); }
+.fbt th, .fbt td { padding: .72rem .3rem; text-align: right; border-bottom: 1px solid var(--pb-border); }
+.fbt th:first-child { text-align: left; }
+.fbt thead { background: var(--pb-workspace); }
+.pb4 .fbt .fbt-warn { background: #fff4da; color: #793808; padding: .7rem; border-radius: 6px; }
+.fbt-notes summary { color: var(--pb-sheet); cursor: pointer; font-size: .9rem; font-weight: 600; padding: .5rem 0; }
+.fbt-notes a { color: var(--pb-sheet); text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 690px) {
+  .fbt-controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pb4 .fbt table { font-size: clamp(.69rem, 3.2vw, .88rem); }
+  .fbt th, .fbt td { padding: .72rem .08rem; }
+  .fbt-split span { display: grid; }
+  .fbt-split span:last-child { text-align: right; }
+}

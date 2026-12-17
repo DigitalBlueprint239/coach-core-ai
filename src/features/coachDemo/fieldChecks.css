@@ -1,0 +1,14 @@
+.simple>main .compose .player-jump{display:flex;width:fit-content;margin-top:0}
+.simple>main .saved-moment{border-left:4px solid #e86a1e;padding:0 12px 10px;background:#f3f7fb;border-radius:4px}
+.simple>main button.marked-replay{width:100%;margin-top:12px;min-height:48px;background:#e9f3ff;color:#123b6d;border-color:#a3bed3;font-weight:700}
+.simple>main button.marked-replay span{font-weight:500}
+.simple>main details.field-checks{padding:0 18px;border-radius:12px;border:1px solid #b9cede;background:white}
+.simple>main .field-checks>summary{cursor:pointer;min-height:52px;padding:15px 0;font-size:17px;font-weight:700;color:#123b6d}
+.simple>main .field-checks>summary span{font-size:14px;display:inline-block;margin-left:9px;color:#405b73;font-weight:500}
+.simple>main .field-checks>div{padding:14px 0;border-top:1px solid var(--line)}
+.simple>main .field-checks p{font-size:16px;color:var(--ink);margin:9px 0 12px}
+.simple>main .field-checks .hub-tabs{gap:7px}
+.simple>main .field-checks .hub-tabs button{flex:auto;padding-inline:9px}
+.simple>main .field-checks .hub-line{gap:4px;margin-top:7px}
+.simple>main .field-checks .hub-line small{flex:1;min-width:130px;font-variant-numeric:tabular-nums}
+.simple>main .field-checks .hub-link{padding-inline:6px}

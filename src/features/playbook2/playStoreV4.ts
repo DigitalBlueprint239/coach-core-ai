@@ -9,7 +9,8 @@
 //   at the original.
 // - Publishing writes a separate create-only snapshot. The play document itself has no "published" switch.
 import {
-  collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, orderBy, query, runTransaction, startAfter, where, writeBatch,
+  collection, deleteDoc, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, startAfter, where,
+  type Transaction,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { readPlayDocumentV4, validatePlayDocV4, type PlayDocV4 } from '../../football-core';
@@ -56,22 +57,82 @@ function playFields(raw: unknown): unknown {
   return rest;
 }
 
-export type SaveTarget = { id: string; expectedRevision: number } | { id?: undefined };
+export type SaveTarget =
+  | { id: string; expectedRevision: number; expectedTeamId: string }
+  | { id?: undefined; expectedTeamId: string };
+
+// A coach can own two teams. Passing Firestore rules on both is not enough to establish which one
+// the coach is editing. Reject stale or damaged draft pointers before exposing or replacing content.
+function checkId(id: string) {
+  if (typeof id !== 'string' || !id.trim() || id.includes('/') || id === '.' || id === '..') {
+    throw new Error('Invalid playbook document id.');
+  }
+}
+
+function checkTeam(teamId: unknown, expectedTeamId: string) {
+  checkId(expectedTeamId);
+  if (teamId !== expectedTeamId) throw new Error('This play does not belong to the selected team.');
+}
+
+async function requireOwner(tx: Transaction, teamId: string, uid: string) {
+  const team = await tx.get(doc(db, 'teams', teamId));
+  if (!uid || !team.exists() || team.data().ownerId !== uid) {
+    throw Object.assign(new Error('Only the team owner can save a play.'), { code: 'permission-denied' });
+  }
+}
+
+async function currentPlay(tx: Transaction, teamId: string, id: string, expectedRevision: number) {
+  checkId(id);
+  checkId(teamId);
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new Error('Invalid play revision.');
+  const snap = await tx.get(playRef(id));
+  if (!snap.exists()) throw conflict(null);
+  const stored = snap.data();
+  checkTeam(stored.teamId, teamId);
+  if (stored.schemaVersion !== 4) throw new Error('Refusing to change a non-v4 play.');
+  if (stored.revision !== expectedRevision) throw conflict(typeof stored.revision === 'number' ? stored.revision : null);
+  const result = readPlayDocumentV4(playFields(stored), id);
+  if (result.status !== 'ok') throw new Error('Refusing to change a damaged play.');
+  return result.value;
+}
+
+/** A direct immutable-copy lookup for practice. The caller may include it in a plan transaction.
+ * Never substitute the current play if the requested revision has expired, disappeared or changed scope. */
+export async function loadPlayRevisionV4(
+  teamId: string, playId: string, revision: number, tx?: Transaction,
+): Promise<PlayDocV4> {
+  checkId(teamId);
+  checkId(playId);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Invalid play revision.');
+  const ref = revisionRef(playId, revision);
+  const snap = tx ? await tx.get(ref) : await getDocFromServer(ref);
+  const record = snap.data() as Partial<PlayRevisionRecord> | undefined;
+  if (!record || record.teamId !== teamId || record.playId !== playId || record.revision !== revision ||
+      record.play?.teamId !== teamId || record.play.revision !== revision || record.play.schemaVersion !== 4 ||
+      validatePlayDocV4(record.play).length) {
+    throw Object.assign(new Error('Could not verify this play’s revision history.'), { code: 'invalid-revision' });
+  }
+  return record.play;
+}
 
 /** Saves a v4 play with its revision copy. Resolves to `{ id, revision }` of what was written. */
-export async function savePlayDocV4(play: PlayDocV4, uid: string, target: SaveTarget = {}): Promise<{ id: string; revision: number }> {
+export async function savePlayDocV4(play: PlayDocV4, uid: string, target: SaveTarget): Promise<{ id: string; revision: number }> {
   const problems = validatePlayDocV4(play);
   if (problems.length) throw new Error(`Refusing to save a malformed play: ${problems.join(' ')}`);
   const savedAt = new Date();
 
-  if (!target.id) {
+  checkTeam(play.teamId, target.expectedTeamId);
+  if (target.id === undefined) {
     const ref = doc(collection(db, 'plays'));
     const created: PlayDocV4 = { ...structuredClone(play), revision: 1, createdBy: uid };
     const record: PlayRevisionRecord = { teamId: created.teamId, playId: ref.id, revision: 1, savedBy: uid, savedAt, play: created };
-    const batch = writeBatch(db);
-    batch.set(ref, { ...created, updatedAt: savedAt });
-    batch.set(revisionRef(ref.id, 1), record);
-    await batch.commit();
+    // A batch can queue offline and later create a second play after a coach retries from a draft.
+    // Use a server-backed transaction for creation just as for updates. Rules still enforce ownership.
+    await runTransaction(db, async tx => {
+      await requireOwner(tx, created.teamId, uid);
+      tx.set(ref, { ...created, updatedAt: savedAt });
+      tx.set(revisionRef(ref.id, 1), record);
+    });
     return { id: ref.id, revision: 1 };
   }
 
@@ -79,24 +140,20 @@ export async function savePlayDocV4(play: PlayDocV4, uid: string, target: SaveTa
   const expected = target.expectedRevision;
   return runTransaction(db, async tx => {
     // All reads first (a Firestore transaction requirement).
-    const snap = await tx.get(playRef(id));
-    if (!snap.exists()) throw conflict(null);
-    const stored = snap.data() as Partial<PlayDocV4>;
-    if (stored.schemaVersion !== 4) throw new Error('Refusing to overwrite a non-v4 play; save it as a new v4 play instead.');
-    const storedRevision = typeof stored.revision === 'number' ? stored.revision : null;
-    if (storedRevision !== expected) throw conflict(storedRevision);
+    await requireOwner(tx, target.expectedTeamId, uid);
+    const stored = await currentPlay(tx, target.expectedTeamId, id, expected);
     const revision = expected + 1;
     const expiring = revision - REVISION_RETENTION;
-    const expiringExists = expiring >= 1 && (await tx.get(revisionRef(id, expiring))).exists();
+    if (expiring >= 1) await loadPlayRevisionV4(stored.teamId, id, expiring, tx);
 
     // Identity and history fields always come from the stored play, never from the editor.
-    const next: PlayDocV4 = { ...structuredClone(play), teamId: stored.teamId as string, provenance: stored.provenance as PlayDocV4['provenance'], revision };
+    const next: PlayDocV4 = { ...structuredClone(play), teamId: stored.teamId, provenance: stored.provenance, revision };
     if (stored.createdBy === undefined) delete next.createdBy;
     else next.createdBy = stored.createdBy;
     const record: PlayRevisionRecord = { teamId: next.teamId, playId: id, revision, savedBy: uid, savedAt, play: next };
     tx.set(playRef(id), { ...next, updatedAt: savedAt });
     tx.set(revisionRef(id, revision), record);
-    if (expiringExists) tx.delete(revisionRef(id, expiring));
+    if (expiring >= 1) tx.delete(revisionRef(id, expiring));
     return { id, revision };
   });
 }
@@ -118,8 +175,9 @@ export async function loadPlayDocsV4(
   cursor: string | null = null,
 ): Promise<{ plays: ListedPlayDocV4[]; skipped: number; nextCursor: string | null }> {
   if (!teamId) throw new Error('Select a team to open its playbook.');
+  checkId(teamId);
   // One extra document tells us whether another page exists.
-  const snap = await getDocs(query(
+  const snap = await getDocsFromServer(query(
     collection(db, 'plays'),
     where('teamId', '==', teamId),
     orderBy(documentId()),
@@ -137,27 +195,39 @@ export async function loadPlayDocsV4(
   return { plays, skipped, nextCursor: snap.docs.length > PLAY_PAGE_SIZE ? page[page.length - 1].id : null };
 }
 
-/** Reads one stored play by id, or null when it no longer exists or cannot be read as football. */
-export async function loadPlayDocV4(playId: string): Promise<ListedPlayDocV4 | null> {
-  const snap = await getDoc(playRef(playId));
+/** Conflict recovery must fetch the server version, never silently reopen a stale cache entry. */
+export async function loadPlayDocV4(playId: string, expectedTeamId: string): Promise<ListedPlayDocV4 | null> {
+  checkId(playId);
+  checkId(expectedTeamId);
+  const snap = await getDocFromServer(playRef(playId));
   if (!snap.exists()) return null;
+  checkTeam(snap.data().teamId, expectedTeamId);
   const r = readPlayDocumentV4(playFields(snap.data()), playId);
-  return r.status === 'ok' && r.sourceSchemaVersion ? { ...r.value, id: playId, sourceSchemaVersion: r.sourceSchemaVersion } : null;
+  if (r.status !== 'ok' || !r.sourceSchemaVersion) throw new Error('The saved play cannot be read.');
+  return { ...r.value, id: playId, sourceSchemaVersion: r.sourceSchemaVersion };
 }
 
 /** The saved history of one play, newest first. */
 export async function loadPlayRevisions(teamId: string, playId: string): Promise<PlayRevisionRecord[]> {
-  const snap = await getDocs(query(collection(db, 'plays', playId, 'revisions'), where('teamId', '==', teamId)));
+  checkId(teamId);
+  checkId(playId);
+  const snap = await getDocsFromServer(query(collection(db, 'plays', playId, 'revisions'), where('teamId', '==', teamId)));
   return snap.docs.map(d => d.data() as PlayRevisionRecord).sort((a, b) => b.revision - a.revision);
 }
 
-/** Deletes a play and its revision history. Published snapshots are separate records and are not touched. */
-export async function deletePlayV4(teamId: string, playId: string): Promise<void> {
-  const revisions = await getDocs(query(collection(db, 'plays', playId, 'revisions'), where('teamId', '==', teamId)));
-  const batch = writeBatch(db);
-  for (const d of revisions.docs) batch.delete(doc(db, 'plays', playId, 'revisions', d.id));
-  batch.delete(playRef(playId));
-  await batch.commit();
+/** Delete only the revision the coach confirmed. A concurrent save retries the transaction and
+ * fails the revision check. Published snapshots are separate records and are not touched. */
+export async function deletePlayV4(teamId: string, playId: string, expectedRevision: number): Promise<void> {
+  await runTransaction(db, async tx => {
+    await currentPlay(tx, teamId, playId, expectedRevision);
+    // The retained window is deterministic. Read every copy inside the same transaction and
+    // stop on a damaged history rather than risk deleting a record from another team.
+    const count = Math.min(expectedRevision, REVISION_RETENTION);
+    const numbers = Array.from({ length: count }, (_, i) => expectedRevision - i);
+    await Promise.all(numbers.map(revision => loadPlayRevisionV4(teamId, playId, revision, tx)));
+    for (const revision of numbers) tx.delete(revisionRef(playId, revision));
+    tx.delete(playRef(playId));
+  });
 }
 
 /**
@@ -182,7 +252,7 @@ export async function publishPlayV4(playId: string, expectedRevision: number, ui
 }
 
 export async function loadPublishedPlays(teamId: string): Promise<Array<PublishedPlayRecord & { id: string }>> {
-  const snap = await getDocs(query(collection(db, 'publishedPlays'), where('teamId', '==', teamId)));
+  const snap = await getDocsFromServer(query(collection(db, 'publishedPlays'), where('teamId', '==', teamId)));
   return snap.docs.map(d => ({ ...(d.data() as PublishedPlayRecord), id: d.id }));
 }
 

@@ -6,7 +6,7 @@ import PracticePlanner from '../PracticePlanner';
 
 const mock = vi.hoisted(() => ({
   user: { uid: 'coach-1', isAnonymous: false } as unknown,
-  team: { id: 'team-a', name: 'Hawks' } as unknown,
+  team: { id: 'team-a', name: 'Hawks', ownerId: 'coach-1' } as unknown,
   plans: [] as Array<Record<string, unknown>>,
   createPlan: vi.fn(async (_plan: unknown) => {}),
   generate: vi.fn(async (_input: unknown) => ({ insights: ['Check the install'], plan: { periods: [] } })),
@@ -33,7 +33,7 @@ vi.mock('../../../ai-brain/AIContext', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mock.user = { uid: 'coach-1', isAnonymous: false };
-  mock.team = { id: 'team-a', name: 'Hawks' };
+  mock.team = { id: 'team-a', name: 'Hawks', ownerId: 'coach-1' };
   mock.plans = [];
   vi.stubEnv('REACT_APP_AI_ENABLED', 'false');
 });
@@ -128,7 +128,7 @@ describe('PracticePlanner team-scoped workflow', () => {
   it('does not show a previous team’s saved plans after switching teams', () => {
     mock.plans = [{ id: 'p1', teamId: 'team-a', name: 'Private team A', date: '2026-11-04',
       duration: 90, goals: [], notes: '', periods: [], createdBy: 'coach-1', createdAt: new Date(), updatedAt: new Date() }];
-    mock.team = { id: 'team-b', name: 'Eagles' };
+    mock.team = { id: 'team-b', name: 'Eagles', ownerId: 'coach-1' };
     render(<PracticePlanner />);
     expect(screen.queryByText('Private team A')).not.toBeInTheDocument();
     expect(screen.getByText('No saved plans for this team yet.')).toBeInTheDocument();

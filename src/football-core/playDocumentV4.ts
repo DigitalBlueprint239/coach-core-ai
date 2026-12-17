@@ -107,7 +107,17 @@ export type PlayDocV4 = {
   /** Highest player number ever issued in this play. New players get playerSeq + 1, so an id is never reused. */
   playerSeq: number;
   assignments: AssignmentV4[];
-  defense?: { coverageId?: CoverageId; frontId?: string; alignedBy: string; defenders: DefenderV4[] };
+  defense?: {
+    coverageId?: CoverageId; frontId?: string; alignedBy: string; defenders: DefenderV4[];
+    /** Coach's post-snap hypothesis. Saved coordinates are always the pre-snap look. */
+    rotation?: CoverageId;
+    pressureIds?: string[];
+  };
+  /** Optional staff calls. All references are to this revision's stable IDs. */
+  install?: { id: string; version: 1 };
+  protection?: { kind: 'full-slide' | 'half-slide' | 'big-on-big'; side: 'left' | 'right'; pointId?: string };
+  releases?: { playerId: PlayerId; partnerId: PlayerId; defenderId: string; linebackerId: string }[];
+  hot?: { playerId: PlayerId; defenderId: string; key: string };
   concept?: { id: string; family: ConceptFamily };
   read: ReadStep[];
   level: Level;
@@ -220,6 +230,9 @@ export function validatePlayDocV4(raw: unknown): string[] {
     });
   }
 
+  const defenders = new Map<string, string>();
+  const pressures = new Set<string>();
+  const linebacker = (id: unknown) => typeof id === 'string' && ['SAM','MIKE','WILL'].includes(defenders.get(id) ?? '');
   if (raw.defense !== undefined) {
     const d = raw.defense;
     if (!isObj(d) || typeof d.alignedBy !== 'string' || !Array.isArray(d.defenders) || d.defenders.length > LIMITS.defenders) {
@@ -230,9 +243,40 @@ export function validatePlayDocV4(raw: unknown): string[] {
         if (!isObj(def) || typeof def.id !== 'string' || !DEFENDER_ROLES.has(String(def.role)) || !isYards(def.at) || typeof def.deep !== 'boolean') {
           p.push('A defender is malformed.');
         } else if (seen.has(def.id)) p.push(`Defender id ${def.id} is used twice.`);
-        else seen.add(def.id);
+        else { seen.add(def.id); defenders.set(def.id, String(def.role)); }
+      }
+      if (d.rotation !== undefined && (typeof d.rotation !== 'string' || !/^cover-[0-4]$/.test(d.rotation)
+        || !d.coverageId || d.rotation === d.coverageId)) p.push('Choose a different post-snap coverage.');
+      if (d.pressureIds !== undefined) {
+        if (!Array.isArray(d.pressureIds) || d.pressureIds.length > 3 || d.pressureIds.some(id => !linebacker(id))
+          || new Set(d.pressureIds).size !== d.pressureIds.length) p.push('Each added rusher must be a distinct linebacker on this sheet.');
+        else d.pressureIds.forEach(id => pressures.add(id));
       }
     }
+  }
+
+  const { install, protection, releases, hot } = raw;
+  if (install !== undefined && (!isObj(install) || !isText(install.id, 48) || !install.id || install.version !== 1))
+    p.push('Unsupported pass installation.');
+  if (protection !== undefined && (!isObj(protection) || !side(protection.side) ||
+    typeof protection.kind !== 'string' || !['full-slide','half-slide','big-on-big'].includes(protection.kind) ||
+    (protection.pointId !== undefined && (!isText(protection.pointId, 128) || !protection.pointId))))
+    p.push('Check the protection call, point and slide direction.');
+  if (hot !== undefined && (!isObj(hot) || typeof hot.playerId !== 'string' || !ids.has(hot.playerId) ||
+    typeof hot.defenderId !== 'string' || !pressures.has(hot.defenderId) ||
+    typeof hot.key !== 'string' || !/^v1-[a-f0-9]{16}$/.test(hot.key))) p.push('Check the pressure key and hot receiver.');
+  if (releases !== undefined) {
+    const used = new Set<string>(), targets = new Set<string>();
+    if (!Array.isArray(releases) || releases.length > 2 || releases.some((call: unknown) => {
+      if (!isObj(call)) return true;
+      const { playerId: a, partnerId: b, defenderId: d, linebackerId: lb } = call;
+      if (typeof a !== 'string' || typeof b !== 'string' || a === b || !ids.has(a) || !ids.has(b) ||
+        used.has(a) || used.has(b) || typeof d !== 'string' || !['DE-S','DE-W','DT-S','NT'].includes(defenders.get(d) ?? '') ||
+        typeof lb !== 'string' || !linebacker(lb) || targets.has(d) || targets.has(lb)) return true;
+      used.add(a).add(b);
+      targets.add(d).add(lb);
+      return false;
+    })) p.push('A climb needs two distinct blockers, one down defender and one linebacker. Use each only once.');
   }
 
   if (!Array.isArray(raw.read) || raw.read.length > LIMITS.readSteps || !raw.read.every(s => isObj(s) && isText(s.focus, LIMITS.readChars) && isText(s.text, LIMITS.readChars))) {

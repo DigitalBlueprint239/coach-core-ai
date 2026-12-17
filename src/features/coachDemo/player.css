@@ -1,0 +1,63 @@
+/* One continuous order on a phone. On desktop the answer panel sits beside the video. */
+.simple>main .player-room{row-gap:12px}
+.simple>main .player-room .game-film{padding-block:12px 4px}
+.simple>main .player-room .player-prompt{margin-bottom:15px}
+.simple>main .player-room .player-prompt .hub-line{gap:2px 8px}
+.simple>main .player-room .player-prompt .hub-line small{font-size:14px}
+.simple>main .player-room .player-prompt .hub-line button{font-size:14px}
+.simple>main .player-room .player-prompt h2{font-size:clamp(20px,2vw,25px);letter-spacing:-.025em;line-height:1.27}
+.simple>main .player-prompt .reply{border:0;padding:8px 0 0}
+.simple>main .player-prompt blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.simple>main .player-prompt .dev-done{font-size:16px}
+.simple>main .player-room .clip-cue:not(:empty){margin:10px 0 4px}
+.simple>main .player-room summary{min-height:44px;padding-block:12px;font-size:15px}
+.simple>main .player-room .player-description p{color:var(--ink);margin-bottom:12px}
+.simple>main .player-room .player-label{gap:2px 6px}
+.simple>main .player-room .player-label h2{margin-top:0}
+.simple>main .player-room .player-label small{font-size:14px}
+.simple>main .player-room .player-check .player-label+.hub-answers{margin-top:10px}
+.simple>main .player-room .player-check .hub-answers{gap:8px}
+.simple>main .player-room .hub-answers button{font-size:16px;min-height:48px;padding-inline:14px}
+.simple>main .player-room .hub-answers b{font-size:14px;opacity:.9}
+.simple>main .player-room .hub-answers button svg{margin-left:auto}
+/* Keep the help choices in view with the grade, leaving focus on the answer. */
+.simple>main .player-room .player-result{scroll-margin-block:15px min(250px,30vh)}
+.simple>main .player-room .player-result button{width:100%;margin-top:8px}
+.simple>main .player-room .response-note p{color:var(--ink)}
+.simple>main .player-room .response-note small{font-size:14px;color:var(--navy)}
+.simple>main .player-help .hub-line,.simple>main .player-help .hub-link{min-height:44px}
+.simple>main .player-help h3{margin:0}
+.simple>main .player-help small{font-size:14px}
+.simple>main .player-help>button{display:flex;width:100%;justify-content:space-between;padding-inline:10px;margin-top:8px}
+.simple>main .player-help>button[aria-pressed=false]{border-color:#728aa1}
+.simple>main #player-confidence span{font-size:14px;color:var(--muted);font-weight:500}
+.simple>main .player-room .player-next h2+p,.simple>main .player-room .player-next p+p{margin-top:9px}
+.simple>main .player-room .player-next details{margin-top:12px;border-top:1px solid var(--line)}
+.simple>main .player-room .player-next details strong{display:block;padding-block:7px}
+.simple>main .player-room .player-demo small{margin-bottom:6px}
+.simple>main .player-room>.film-credit{margin-top:0;padding:0 12px}
+.simple>main .player-room>.film-credit a{display:inline-flex;min-height:44px}
+@media(min-width:901px){
+ .simple>main .player-room .player-check{grid-column:2;grid-row:1/3}
+ .simple>main .player-room{grid-template-rows:auto 1fr}
+ .simple>main .player-room .player-prompt .hub-line button svg{transform:rotate(-90deg)}
+ .simple>main .player-room .player-prompt .hub-line{margin-block:5px 7px}
+}
+@media(max-width:900px){
+ .simple>main .film-grid.teaching.player-room{width:min(100%,640px);margin-inline:auto}
+ .simple>main .player-room .game-film{padding-top:5px}
+ .simple>main .player-room .player-prompt{margin-bottom:12px}
+ .simple>main .player-room .clip-moments{display:flex;flex-wrap:nowrap;gap:7px;margin-top:10px}
+ .simple>main .player-room .clip-moments strong{font-size:14px;margin:0;flex:0 0 auto}
+ .simple>main .player-room .clip-moments button{flex:1;justify-content:center;padding-inline:4px;min-width:0}
+ .simple>main .player-room .player-check{padding:14px}
+}
+@media(max-width:360px){
+ .simple>main .player-room .player-prompt .hub-line :is(small,button){font-size:13px}
+ .simple>main .player-room .player-prompt .hub-line button svg{display:none}
+ .simple>main .player-room .clip-moments strong{font-size:13px;line-height:1.2;flex-basis:40px}
+ .simple>main .player-room .clip-moments{gap:5px}
+ .simple>main .player-room .clip-moments button{font-size:13px;padding-inline:2px}
+ .simple>main .player-room .player-label h2{font-size:19px}
+ .simple>main .player-room .player-label small{font-size:13px}
+}

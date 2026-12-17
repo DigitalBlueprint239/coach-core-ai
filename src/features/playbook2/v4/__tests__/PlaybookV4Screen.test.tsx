@@ -2,14 +2,18 @@
 // (revision numbers, conflicts, failures). The thread through every test: an assignment belongs to a player id and
 // stays with that player through edits, saves, reopening, conversion and error recovery.
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlayDocV4, migratePlayToV4, publishedLibrary, assignRoute, setTags, type PlayDocV4 } from '../../../../football-core';
 import { PASS_CONCEPTS } from '../../../../football-core/content/concepts.pass';
 import PlaybookV4Screen from '../PlaybookV4Screen';
-import { deletePlayV4, loadPlayDocsV4, savePlayDocV4 } from '../../playStoreV4';
-import { draftKey } from '../useDraftV4';
+import { flipPlay } from '../../../../football-core/playEditsV4';
+import { newZoneRehearsal } from '../../../../football-core/zoneRehearsal';
+import { PlayCard } from '../PlayCard';
+import { protectionGaps } from '../coachingSheet';
+import { deletePlayV4, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4 } from '../../playStoreV4';
+import { draftKey, readDrafts } from '../useDraftV4';
 
 type Stored = { play: PlayDocV4; version: 2 | 3 | 4 };
 const db = vi.hoisted(() => ({
@@ -116,6 +120,201 @@ beforeEach(() => {
   env.team = { id: 't1', name: 'Eagles', ownerId: 'coach1' };
 });
 afterEach(() => vi.restoreAllMocks());
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+const local = () => readDrafts('coach1', 't1').drafts;
+const typeField = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe('owner-scoped recovery and revision handoff', () => {
+  it('edits a single axis without moving the other coordinate or changing route ownership', async () => {
+    const play = basePlay('Test split');
+    play.players.find(p => p.id === A)!.at.y = -1.6;
+    seed('a', play);
+    await openStored('Test split');
+    await userEvent.click(playerEl(A));
+    typeField('Lateral (yd)', '8.5');
+    fireEvent.blur(screen.getByLabelText('Lateral (yd)'));
+    expect(local()[0].play.players.find(p => p.id === A)?.at).toEqual({ x: 8.5, y: -1.6 });
+    expect(local()[0].play.assignments).toEqual(play.assignments);
+  });
+
+  it('still opens, selects, prints and saves stored geometry when a library template has been retired', async () => {
+    const play = basePlay('Retired');
+    const job = play.assignments[0];
+    if (job.kind !== 'route' || !job.template) throw new Error('Expected a route template');
+    Object.assign(job.template, { routeId: 'retired-route' });
+    seed('a', play);
+    await openStored('Retired');
+    const savedPath = routeD(A);
+    await userEvent.click(playerEl(A));
+    expect(screen.getByText(/template is unavailable/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Depth (yards)')).not.toBeInTheDocument();
+    expect(document.querySelector('.pb4-print [data-testid="route"]')?.getAttribute('d')).toBe(savedPath);
+    typeField('Play name', 'Retired copy');
+    await userEvent.click(button('Save play'));
+    await screen.findByText('Saved.');
+    expect(stored('a')!.play.assignments).toEqual(play.assignments);
+  });
+  it('keeps two independent drafts through reload, restore and saving only one', async () => {
+    const tab = await newPlay();
+    typeField('Play name', 'First draft');
+    await userEvent.click(button('All plays'));
+    await userEvent.click(button('New play'));
+    typeField('Play name', 'Second draft');
+    tab.unmount();
+    expect(local().map(d => d.play.name).sort()).toEqual(['First draft', 'Second draft']);
+    const next = await openLibrary();
+    const first = screen.getAllByRole('region', { name: 'Unsaved play' }).find(el => el.textContent?.includes('First draft'))!;
+    await userEvent.click(within(first).getByRole('button', { name: 'Restore' }));
+    expect(local()).toHaveLength(2);
+    await userEvent.click(button('Save play'));
+    await screen.findByText('Saved to team');
+    next.unmount();
+    await openLibrary();
+    expect(local().map(d => d.play.name)).toEqual(['Second draft']);
+    await userEvent.click(button('Restore'));
+    expect(screen.getByLabelText('Play name')).toHaveValue('Second draft');
+    expect(stored('play-1')!.play.name).toEqual('First draft');
+  });
+
+  it('never mounts the workspace for a listed non-owner or after a same-team ownership change', async () => {
+    const tab = await newPlay();
+    typeField('Play name', 'Private draft');
+    env.team = { id: 't1', ownerId: 'another', name: 'Eagles' };
+    tab.rerender(<PlaybookV4Screen />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the team owner');
+    expect(screen.queryByLabelText('Play name')).not.toBeInTheDocument();
+    expect(screen.queryByText('Private draft')).not.toBeInTheDocument();
+    expect(loadPlayDocsV4).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects mismatched payload scope and unsafe stored targets while preserving the original bytes', async () => {
+    const tab = await newPlay();
+    const [item] = local();
+    tab.unmount();
+    const data = JSON.parse(item.raw);
+    for (const forged of [
+      { ...data, uid: 'another-coach' },
+      { ...data, play: { ...data.play, teamId: 'another-team' } },
+      { ...data, source: { kind: 'stored', id: 'a', revision: 999 } },
+      { ...data, source: { kind: 'stored', id: 'a/b/c', revision: 1 } },
+    ]) {
+      localStorage.setItem(item.key, JSON.stringify(forged));
+      expect(local()).toHaveLength(0);
+      expect(localStorage.getItem(item.key)).toEqual(JSON.stringify(forged));
+    }
+    await openLibrary();
+    expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument();
+    expect(savePlayDocV4).not.toHaveBeenCalled();
+  });
+
+  it('recovers a legacy single-slot draft and leaves it untouched when the copy fails', async () => {
+    const key = draftKey('coach1', 't1');
+    const raw = JSON.stringify({ source: { kind: 'new' }, play: basePlay('Historic') });
+    localStorage.setItem(key, raw);
+    await openLibrary();
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    await userEvent.click(button('Restore'));
+    expect(screen.getByText(/Couldn’t restore/)).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toEqual(raw);
+    blocked.mockRestore();
+    await userEvent.click(button('Restore'));
+    expect(local()).toHaveLength(1);
+    expect(local()[0].play.name).toEqual('Historic');
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('reports quota failure and offers a real save without claiming local success', async () => {
+    await newPlay();
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    typeField('Play name', 'Only in memory');
+    expect(screen.getByText('In memory only')).toBeInTheDocument();
+    expect(screen.queryByText('Saved locally')).not.toBeInTheDocument();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await userEvent.click(button('All plays'));
+    expect(confirm).toHaveBeenCalled();
+    expect(screen.getByLabelText('Play name')).toHaveValue('Only in memory');
+    blocked.mockRestore();
+    await userEvent.click(button('Save play'));
+    await screen.findByText('Saved to team');
+    expect(stored('play-1')!.play.name).toBe('Only in memory');
+  });
+
+  it('keeps the newer draft and save target when Undo changes the play during an in-flight save', async () => {
+    seed('a', basePlay('Original'));
+    const tab = await openStored('Original');
+    typeField('Play name', 'Submitted');
+    const pending = deferred<{ id: string; revision: number }>();
+    vi.mocked(savePlayDocV4).mockReturnValueOnce(pending.promise);
+    await userEvent.click(button('Save play'));
+    await userEvent.click(button('Undo'));
+    seed('a', { ...basePlay('Submitted'), revision: 2 });
+    await act(async () => pending.resolve({ id: 'a', revision: 2 }));
+    expect(screen.getByText(/newer edits still need saving/)).toBeInTheDocument();
+    expect(local()[0]).toMatchObject({ source: { id: 'a', revision: 2 }, play: { name: 'Original', revision: 2 } });
+    tab.unmount();
+    await openLibrary();
+    await userEvent.click(button('Restore'));
+    await userEvent.click(button('Save play'));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(stored('a')!.play).toMatchObject({ name: 'Original', revision: 3 });
+  });
+
+  it('does not redirect a new play or clear it when the previous save returns late', async () => {
+    await newPlay();
+    typeField('Play name', 'Submitted');
+    const pending = deferred<{ id: string; revision: number }>();
+    vi.mocked(savePlayDocV4).mockReturnValueOnce(pending.promise);
+    await userEvent.click(button('Save play'));
+    await userEvent.click(button('All plays'));
+    await userEvent.click(button('New play'));
+    typeField('Play name', 'Current');
+    await act(async () => pending.resolve({ id: 'previous', revision: 1 }));
+    expect(screen.getByLabelText('Play name')).toHaveValue('Current');
+    expect(screen.queryByText('Saved to team')).not.toBeInTheDocument();
+    expect(local().find(d => d.play.name === 'Current')?.source.kind).toBe('new');
+  });
+
+  it('does not replace edits made while fetching the other version', async () => {
+    seed('a', basePlay('Original'));
+    await openStored('Original');
+    typeField('Play name', 'Edited');
+    const remote = { ...basePlay('Remote'), revision: 2 };
+    seed('a', remote);
+    await userEvent.click(button('Save play'));
+    const pending = deferred<Awaited<ReturnType<typeof loadPlayDocV4>>>();
+    vi.mocked(loadPlayDocV4).mockReturnValueOnce(pending.promise);
+    await userEvent.click(button('Load the saved version'));
+    typeField('Play name', 'Later edit');
+    await act(async () => pending.resolve({ ...remote, id: 'a', sourceSchemaVersion: 4 }));
+    expect(screen.getByLabelText('Play name')).toHaveValue('Later edit');
+    expect(local()[0].play.name).toEqual('Later edit');
+  });
+
+  it('sends the acknowledged revision to practice without a play write and disables handoff after an edit', async () => {
+    const plan = vi.fn();
+    seed('a', { ...basePlay('Mesh'), revision: 4 });
+    render(<PlaybookV4Screen onPlanPractice={plan} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Mesh' }));
+    const spy = vi.spyOn(Storage.prototype, 'setItem');
+    await userEvent.click(playerEl(A));
+    fireEvent.change(screen.getByLabelText('Playback position'), { target: { value: '0.5' } });
+    await userEvent.click(button('Back to editing'));
+    await userEvent.click(button('Plan practice'));
+    expect(plan).toHaveBeenCalledWith({ teamId: 't1', playId: 'a', playName: 'Mesh', schemaVersion: 4, revision: 4 });
+    expect(spy).not.toHaveBeenCalled();
+    expect(savePlayDocV4).not.toHaveBeenCalled();
+    expect(document.querySelector('.pb4-print')).toHaveTextContent('Revision 4');
+    typeField('Play name', 'Mesh edited');
+    expect(document.querySelector('.pb4-print')).toHaveTextContent('Unsaved draft');
+    expect(screen.queryByRole('button', { name: 'Plan practice' })).not.toBeInTheDocument();
+  });
+});
 
 describe('signed-out and team-less states', () => {
   it('asks a signed-out or anonymous visitor to sign in, and a coach without a team to pick one', () => {
@@ -255,6 +454,46 @@ describe('building a play', () => {
     expect(routeD(A)).not.toBe(go);
   });
 
+  it('FB-004 keeps the active QB read in sync with undo, redo, save, reopen and coach review', async () => {
+    const tab = await openLibrary();
+    await select('Start from', 'smash');
+    await userEvent.click(button('New play'));
+    const paper = () => document.querySelector('.pb4-print')!;
+    expect(paper()).toHaveTextContent(/hitch/i);
+    for (const id of ['p8', 'p9', 'p10', 'p11']) {
+      await userEvent.click(playerEl(id));
+      await select('Route', 'go');
+      if (id === 'p8') {
+        expect(paper()).toHaveTextContent('QB review required');
+        await userEvent.click(button('Undo'));
+        expect(paper()).toHaveTextContent('Quarterback read');
+        await userEvent.click(button('Redo'));
+        expect(paper()).toHaveTextContent('QB review required');
+      }
+    }
+    expect(paper()).not.toHaveTextContent(/hitch|corner/i);
+    await userEvent.click(button('Save play'));
+    await waitFor(() => expect(stored('play-1')?.play.read).toEqual([]));
+    tab.unmount();
+    await openStored('Smash');
+    expect(paper()).toHaveTextContent('QB review required');
+    expect(paper()).not.toHaveTextContent(/hitch|corner/i);
+    await userEvent.click(button('Set QB progression'));
+    await userEvent.click(button('Add H to progression'));
+    await userEvent.click(button('Add Z to progression'));
+    await userEvent.click(button('Confirm progression'));
+    expect(paper()).toHaveTextContent(/H · Go.*Z · Go/);
+    expect(playerEl('p9').querySelector('[data-read-order]')).toHaveTextContent('1');
+    expect(paper().querySelector('[data-player="p11"] [data-read-order]')).toHaveTextContent('2');
+    await userEvent.click(button('Flip'));
+    expect(paper()).toHaveTextContent(/H · Go.*Z · Go/);
+    expect(playerEl('p9').querySelector('[data-read-order]')).toHaveTextContent('1');
+    await userEvent.click(playerEl('p9'));
+    await select('Route', 'dig');
+    expect(paper()).toHaveTextContent('QB review required');
+    expect(paper().querySelector('[data-read-order]')).toBeNull();
+  }, 18000);
+
   it('starts from a library concept with every route attached to a player', async () => {
     await openLibrary();
     const concept = publishedLibrary().concepts[0];
@@ -345,7 +584,7 @@ describe('saving and reopening', () => {
 
     await userEvent.click(button('Save play'));
     expect(await screen.findByText('Saved as a new play.')).toBeInTheDocument();
-    expect(vi.mocked(savePlayDocV4).mock.calls[0][2]).toEqual({});
+    expect(vi.mocked(savePlayDocV4).mock.calls[0][2]).toEqual({ expectedTeamId: 't1' });
     expect(screen.queryByText('Unsaved')).not.toBeInTheDocument();
     const saved = stored('play-1')!.play;
     expect(saved.assignments).toEqual([
@@ -364,14 +603,14 @@ describe('saving and reopening', () => {
     await userEvent.type(screen.getByLabelText('Coaching notes'), 'Hi-lo the corner');
     await userEvent.click(button('Save play'));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(vi.mocked(savePlayDocV4).mock.calls[1][2]).toEqual({ id: 'play-1', expectedRevision: 1 });
+    expect(vi.mocked(savePlayDocV4).mock.calls[1][2]).toEqual({ id: 'play-1', expectedRevision: 1, expectedTeamId: 't1' });
     expect(stored('play-1')!.play).toMatchObject({ revision: 2, notes: 'Hi-lo the corner' });
     expect(stored('play-1')!.play.assignments).toEqual(saved.assignments);
 
     // A third save uses the revision the second one produced.
     await userEvent.click(button('Flip'));
     await userEvent.click(button('Save play'));
-    await waitFor(() => expect(vi.mocked(savePlayDocV4).mock.calls[2][2]).toEqual({ id: 'play-1', expectedRevision: 2 }));
+    await waitFor(() => expect(vi.mocked(savePlayDocV4).mock.calls[2][2]).toEqual({ id: 'play-1', expectedRevision: 2, expectedTeamId: 't1' }));
   });
 
   it('a play converted from an older version is saved as a new play; the original is untouched', async () => {
@@ -388,7 +627,7 @@ describe('saving and reopening', () => {
     expect(drawn.length).toBeGreaterThan(0);
     await userEvent.click(button('Save play'));
     expect(await screen.findByText('Saved as a new play.')).toBeInTheDocument();
-    expect(vi.mocked(savePlayDocV4).mock.calls[0][2]).toEqual({});
+    expect(vi.mocked(savePlayDocV4).mock.calls[0][2]).toEqual({ expectedTeamId: 't1' });
     expect(JSON.stringify(stored('legacy-1'))).toBe(original);
     expect(stored('play-1')!.play.provenance).toMatchObject({ origin: 'migrated', sourceId: 'legacy-1', fromSchemaVersion: 2 });
     expect(routes().map(r => r.getAttribute('d'))).toEqual(drawn);
@@ -487,7 +726,7 @@ describe('organising plays', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete Smash' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete play' }));
-    await waitFor(() => expect(deletePlayV4).toHaveBeenCalledWith('t1', 'b'));
+    await waitFor(() => expect(deletePlayV4).toHaveBeenCalledWith('t1', 'b', 1));
     expect(await screen.findByText('Play deleted.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: 'Smash' })).not.toBeInTheDocument();
     expect(db.plays.has('a')).toBe(true);
@@ -542,6 +781,32 @@ describe('playback and checks', () => {
 });
 
 describe('printing', () => {
+  it('does not count a pull or run block as a pass protection call', () => {
+    const p = basePlay('Pass');
+    p.assignments.push({kind:'block', playerId:'p1', rule:'pull-kick'}, {kind:'protect', playerId:'p2', rule:'slide'});
+    expect(protectionGaps(p)).toEqual(['LT', 'C', 'RG', 'RT']);
+  });
+  it('does not print stale free-text reads from converted or pinned documents', () => {
+    const p = basePlay('Pinned');
+    p.read = [{ focus: 'CB', text: 'Throw the unseen pass' }];
+    p.assignments.push({ kind: 'read', playerId: 'p6', key: 'CB', rule: 'Old QB cue' });
+    const {container} = render(<PlayCard play={p} teamName="Eagles"/>);
+    expect(container).not.toHaveTextContent(/unseen pass|old QB cue/i);
+    expect(container).toHaveTextContent('QB review required');
+  });
+  it('keeps weak-side unresolved blocks visible on both cards, including a named tackle', () => {
+    const weak = newZoneRehearsal('t1','weak');
+    weak.players[4].label = 'Taz';
+    for (const [play, role] of [[weak,'RT'],[flipPlay(weak),'LT']] as const) {
+      const {container} = render(<PlayCard play={play} teamName="Eagles"/>);
+      expect(container).toHaveTextContent('DT-S');
+      expect(container).toHaveTextContent(role + ' · Taz');
+      expect(container).toHaveTextContent('Unresolved block');
+      expect(container.querySelector('[data-player="p5"] [data-open-block]')).toBeInTheDocument();
+      expect(container.querySelector('[data-unblocked="DT-S"]')).toBeInTheDocument();
+      expect(container).toHaveTextContent(/draft/i);
+    }
+  });
   it('prints a play card built from the same stored play', async () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);
@@ -625,7 +890,7 @@ describe('error recovery', () => {
 
     // Close the tab.
     tab.unmount();
-    expect(localStorage.getItem(draftKey('coach1', 't1'))).toContain('Sideline Work');
+    expect(readDrafts('coach1', 't1').drafts.map(d => d.play.name)).toEqual(['Sideline Work']);
 
     // Come back later, online.
     db.fail = null;
@@ -638,6 +903,7 @@ describe('error recovery', () => {
     await userEvent.click(button('Save play'));
     expect(await screen.findByText('Saved as a new play.')).toBeInTheDocument();
     expect(localStorage.getItem(draftKey('coach1', 't1'))).toBeNull();
+    expect(readDrafts('coach1', 't1').drafts).toHaveLength(0);
   });
 
   it('leaving a play with unsaved changes keeps it; discarding removes it', async () => {
@@ -648,6 +914,11 @@ describe('error recovery', () => {
     const draft = screen.getByRole('region', { name: 'Unsaved play' });
     expect(within(draft).getByText('Smash')).toBeInTheDocument();
     await userEvent.click(within(draft).getByRole('button', { name: 'Discard' }));
+    expect(readDrafts('coach1', 't1').drafts).toHaveLength(1);
+    await userEvent.click(button('Keep draft'));
+    await userEvent.click(within(draft).getByRole('button', { name: 'Discard' }));
+    await userEvent.click(button('Discard draft'));
+    expect(readDrafts('coach1', 't1').drafts).toHaveLength(0);
     expect(screen.queryByRole('region', { name: 'Unsaved play' })).not.toBeInTheDocument();
     expect(localStorage.getItem(draftKey('coach1', 't1'))).toBeNull();
     expect(stored('b')!.play.notes).toBe('');

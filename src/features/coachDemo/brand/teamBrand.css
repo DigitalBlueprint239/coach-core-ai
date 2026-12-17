@@ -1,0 +1,141 @@
+/* DBAI's dark mark and light workspace use different teal tokens for contrast. */
+@font-face{
+  font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
+  src:url('./inter-latin.woff2') format('woff2');
+}
+:root{
+  --cc-black:#04080F;--cc-navy:#0B1628;--cc-tile:#0E1A2D;--cc-white:#F5F7FA;
+  --cc-teal:#5CE0D8;--cc-link:#127A74;--cc-action:#E87A2F;
+  --cc-ink:#141B27;--cc-dark-ink:#F4F7FA;--cc-secondary:#5F6876;--cc-gray:#8D97A6;
+  --cc-font:Inter,system-ui,sans-serif;
+}
+.team-brand{
+  display:flex;gap:12px;align-items:center;flex:none;white-space:nowrap;
+  color:var(--cc-dark-ink);font:600 24px/1.08 var(--cc-font);
+}
+.team-brand .core-route{display:block;width:43px;height:43px;flex-shrink:0}
+.team-brand .core-name{letter-spacing:-.045em}
+.team-brand .core-name em{font-style:normal;color:var(--cc-teal)}
+.team-brand .core-credit{
+  display:flex;align-items:center;gap:4px;isolation:isolate;
+  margin-top:5px;font:400 11.5px/1.18 var(--cc-font);color:#c3cdda;letter-spacing:-.012em;
+}
+.team-brand .core-credit img{
+  position:relative;z-index:-1;display:block;width:34px;height:34px;max-width:none;margin:-11px -7px;
+}
+.team-brand .core-credit span{color:var(--cc-dark-ink);font-weight:500}
+@media(max-width:600px){
+  .team-brand{position:relative;font-size:20px;display:block}
+  .team-brand .core-route{position:absolute;left:0;top:-1px;width:23px;height:23px}
+  .team-brand .core-name{padding-left:30px}
+  .team-brand .core-credit{font-size:10.5px;gap:3px;margin-top:6px}
+  .team-brand .core-credit img{width:30px;height:30px;margin:-10px -7px}
+}
+@media(max-width:370px){
+  .team-brand{font-size:18px;gap:6px}
+  .team-brand .core-route{width:21px;height:21px}
+  .team-brand .core-name{padding-left:26px}
+  .team-brand .core-credit{font-size:9.5px;gap:2px}
+}
+@media screen{
+  .hub.simple{
+    --ink:var(--cc-ink);--navy:var(--cc-navy);--line:#d6dfe6;--muted:#445366;
+    --signal:var(--cc-action);--paper:#eef2f6;--pb-font-ui:var(--cc-font);
+    background:var(--cc-white);font-family:var(--cc-font);font-weight:450;
+  }
+  .hub.simple .hub-side{
+    background:var(--cc-navy);color:var(--cc-dark-ink);border:none;min-height:82px;
+    justify-content:space-between;gap:clamp(8px,2vw,32px);
+  }
+  .hub.simple .hub-side nav{align-self:stretch;gap:4px}
+  .hub.simple .hub-side nav button{
+    color:#d1dbe6;min-height:64px;font-weight:500;padding:0 clamp(10px,1vw,16px);
+    border:0;background:transparent;font-size:15px;
+  }
+  .hub.simple .hub-side nav button[aria-current=page]{color:white;background:#13263b;font-weight:600}
+  .hub.simple .hub-side nav button[aria-current=page] svg{color:var(--cc-teal)}
+  .hub.simple .hub-side nav button[aria-current=page]:after{background:var(--cc-teal);height:3px;inset:auto 0 0;border-radius:0}
+  .hub.simple .hub-side nav button:hover:not(:disabled){background:#1b3046;color:white}
+  .hub.simple .hub-side .hub-switch{margin-left:0;gap:10px}
+  .hub.simple .hub-side .hub-switch label,.research-run .hub.simple .trial-role{color:#d3dce7}
+  .hub.simple .hub-side .hub-switch select{
+    background:#12233a;color:#f4f7fa;border:1px solid #718198;color-scheme:dark;
+    font-size:14px;min-height:44px;max-width:186px;border-radius:7px;
+  }
+  .hub.simple .hub-side .hub-switch select:hover{border-color:var(--cc-teal)}
+  .hub.simple>main :is(h1,h2,h3),.hub.simple>main>header h1{font-weight:600;letter-spacing:-.035em}
+  .hub.simple>main>header h1{font-size:clamp(26px,2.5vw,34px)}
+  .hub.simple>main :is(label,strong,b){font-weight:600}
+  .hub.simple>main>header .reply-count{background:#d5f2ef;color:#084c49}
+  .hub.simple>main>header .desk-actions button:not(.hub-link){border-color:#8fa1ac;background:white}
+  .hub.simple>main>header .desk-actions button:not(.hub-link) svg{color:var(--cc-link)}
+  .hub.simple>main :is(.game-film,.clip-list,.film-grid>section,.hub-grid>section,.follow-up>section,.fc-tools,.fc-talk,section){
+    box-shadow:none;border-radius:12px;
+  }
+  .hub.simple>main :is(.film-credit a,.hub-link,.clip-jump,.fc-calendar a,.fc-talk summary,.player-description summary){
+    color:var(--cc-link);
+  }
+  .hub.simple>main button:not(:disabled):not(.hub-primary):not([aria-pressed=true]):not(.hub-link):hover{background:#e0efed;color:var(--cc-navy);border-color:#558b88}
+  .hub.simple :is(.hub-side,.hub>main,.hub-reset) button.hub-primary:not(:disabled){
+    background:var(--cc-action);color:var(--cc-black);border-color:var(--cc-action);font-weight:600;
+  }
+  .hub.simple :is(.hub-side,.hub>main,.hub-reset) button.hub-primary:not(:disabled):hover{
+    background:#f79049;color:var(--cc-black);border-color:#df6817;
+  }
+  .hub.simple>main :is(input,select,textarea){accent-color:var(--cc-link)}
+  .hub.simple>main .clip-controls{background:var(--cc-navy)}
+  .hub.simple>main :is(.team-profile,.dev-rows button,.hub-person)>b{font:600 20px/1.15 var(--cc-font);font-variant-numeric:tabular-nums;color:var(--cc-link)}
+  .hub.simple>main .staff-track .finished{background:var(--cc-link)}
+  .hub.simple>main button.hub-link:not(:disabled),.hub.simple>main button.hub-link:not(:disabled):hover{color:var(--cc-link)}
+  .hub.simple>main .staff-clock{border:1px solid var(--line);background:#edf4f5}
+  .hub.simple>main .clip-controls input{accent-color:var(--cc-action)}
+  .hub.simple>main .clip-controls button:first-child{background:var(--cc-dark-ink);color:var(--cc-navy)}
+  .hub.simple>main .clip-controls select{background:#24384d;color:white}
+  .hub.simple>main .clip-list button[aria-pressed=true]{
+    background:#e4f5f3;color:var(--cc-navy);border-color:var(--cc-link);
+  }
+  .hub.simple>main .clip-list button[aria-pressed=true] small{color:#31565e}
+  .hub.simple>main .clip-heading small{color:var(--cc-link)}
+  .hub.simple>main .clip-heading h2{font-weight:600}
+  .hub.simple>main .game-film .clip-player:not(.clip-full){background:var(--cc-black)}
+  .hub.simple>main .hub-answers button[aria-pressed=true]{background:var(--cc-navy);color:white;border-color:var(--cc-navy)}
+  .hub.simple>main :is(.dev-done,.fc-saved){color:#12645d}
+  .hub.simple>main .fc-family .fc-times{background:var(--cc-navy);color:var(--cc-dark-ink);gap:12px}
+  .hub.simple>main .fc-family .fc-times strong{color:var(--cc-dark-ink);font-weight:600;letter-spacing:-.045em}
+  .hub.simple>main .fc-family .fc-times small{color:var(--cc-teal);font-weight:500}
+  .hub.simple>main .fc-times>div+div{border-color:#476170}
+  .hub.simple>main .fc-family .fc-answer button[aria-pressed=true]{background:#106761;color:white;border-color:#106761}
+  .hub.simple>main .fc-family .fc-confirm button[aria-disabled=true]{color:#10534e;background:#e0f4ef;border-color:#8dc3bd}
+  .hub.simple .skip-tools{background:var(--cc-navy);color:white}
+  .hub.simple :is(main,.hub-reset) :focus-visible{outline-color:var(--cc-link)}
+  .hub.simple :is(.hub-side,.clip-controls) :focus-visible,.hub.simple .skip-tools:focus-visible{outline:3px solid var(--cc-teal);outline-offset:2px}
+  .hub.simple .hub-side nav button:focus-visible{outline-offset:-4px}
+  .hub.simple .hub-side button,.hub.simple>main :is(button,select){transition:background-color .16s ease,color .16s ease,border-color .16s ease}
+  @media(min-width:901px) and (max-width:1140px){
+    .hub.simple .hub-side nav button{padding:0 9px}
+    .hub.simple .hub-side nav button svg{display:none}
+    .hub.simple .hub-switch label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .team-brand{font-size:22px}
+  }
+  @media(max-width:900px){
+    .hub.simple .hub-side{padding-block:10px 0;gap:8px 0}
+    .hub.simple .hub-side:not(:has(nav)){min-height:64px;padding-block:10px}
+    .hub.simple .hub-side nav{gap:0}
+    .hub.simple .hub-side nav button{min-height:48px;padding-inline:4px}
+  }
+  @media(max-width:640px){
+    .hub.simple .hub-side nav button{font-size:14px}
+    .hub.simple .hub-side .hub-switch select{font-size:13px;padding-inline:8px 3px;min-width:0;width:clamp(116px,39vw,168px)}
+    .hub.simple>main .film-grid .clip-list{border-radius:0}
+    .hub.simple>main>header h1{font-size:25px}
+  }
+  @media(max-width:370px){
+    .hub.simple .hub-side .hub-switch select{font-size:13px;width:110px}
+    .hub.simple .hub-side nav button{font-size:13px}
+    .hub.simple>main>header h1{font-size:22px}
+    .hub.simple .hub-side{padding-inline:9px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .hub.simple .hub-side button,.hub.simple>main :is(button,select){transition:none}
+  }
+}

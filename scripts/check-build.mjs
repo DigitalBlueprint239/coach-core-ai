@@ -3,6 +3,7 @@
 // no-op), and nothing noticed. This check runs after every `npm run build`, CI included.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkNotices } from './third-party-notices.mjs';
 
 const assetsDir = join('build', 'assets');
 let files;
@@ -27,4 +28,5 @@ if (problems.length > 0) {
   console.error(`check-build: Tailwind styles are not in the build:\n  - ${problems.join('\n  - ')}`);
   process.exit(1);
 }
-console.log(`check-build: Tailwind styles present in ${files.join(', ')}.`);
+checkNotices();
+console.log(`check-build: Third-party notices verified. Tailwind styles present in ${files.join(', ')}.`);

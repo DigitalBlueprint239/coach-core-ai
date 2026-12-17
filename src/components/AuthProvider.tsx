@@ -14,6 +14,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from '../firebase';
+import ToastManager from './ToastManager';
 import { LoadingSpinner, useToast } from './index';
 import { authErrorCode, authErrorMessage } from './auth/authErrors';
 
@@ -167,7 +168,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // coach signs in or out on the same browser, instead of showing the previous coach's data.
   return (
     <AuthContext.Provider value={value}>
-      <React.Fragment key={user?.uid ?? 'signed-out'}>{children}</React.Fragment>
+      {/* Authentication errors use the outer manager. App notifications and late
+          completions belong to this identity and must disappear on sign-out. */}
+      <ToastManager key={user ? 'user:' + user.uid : 'signed-out'}>{children}</ToastManager>
     </AuthContext.Provider>
   );
 };

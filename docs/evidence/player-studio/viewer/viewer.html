@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<title>Coach Core · Athlete studio</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header><strong><svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="6" cy="23" r="4"/><circle cx="23" cy="6" r="4"/><path d="M10 23h12a4 4 0 0 0 0-8H8a4.5 4.5 0 0 1 0-9h11"/></svg> Coach Core</strong><span>Player studio</span></header>
+<main>
+<section id="stage" aria-label="Interactive 3D athlete">
+ <div id="live" role="status">Preparing player…</div>
+ <div class="tools"><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="reset">Reset view</button></div>
+ <div id="tag"></div>
+</section>
+<aside>
+ <div class="kicker">Inside zone <i></i> 3D study</div>
+ <h1 id="title">Quarterback</h1>
+ <p id="cue"></p>
+ <fieldset id="poses"><legend>Pose</legend>
+  <button>Stance</button><button>Stride</button><button>Low block</button>
+ </fieldset>
+ <fieldset id="angles"><legend>Camera</legend>
+  <button>Full body</button><button>Detail</button><button>Back</button>
+ </fieldset>
+ <fieldset id="looks"><legend>Compare finishes</legend>
+  <button>Game texture</button><button>Generated knit</button>
+ </fieldset>
+ <p class="note">Both finishes use the same mesh, pose and lighting. Choose Detail to inspect the jersey weave and glove texture.</p>
+ <div class="stats"><span id="tris"></span><span id="bones"></span><span>Offline</span></div>
+</aside>
+</main>
+<script>/*CODE*/</script>
+</body><!--NOTICES--></html>

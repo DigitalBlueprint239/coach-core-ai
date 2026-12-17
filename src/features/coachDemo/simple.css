@@ -1,0 +1,143 @@
+@media screen{
+ .hub.simple{--paper:#eff4f8;display:block;background:#f5f7fa;font-size:16px}
+ .simple .hub-side{display:flex;flex-direction:row;align-items:center;gap:clamp(22px,5vw,92px);height:auto;border:0;border-bottom:1px solid var(--line);position:static;background:white;padding:0 max(4%,(100% - 1160px)/2);overflow:visible}
+ .simple .hub-brand{font-size:21px;letter-spacing:.01em}
+ .simple .hub-side nav{display:flex;gap:10px}
+ .simple .hub-side nav button{position:relative;gap:9px;padding:0 14px;min-height:76px;font-size:16px;font-weight:600;border-radius:0;white-space:nowrap}
+ .simple .hub-side nav button[aria-current=page]{background:white;color:#123b6d}
+ .simple .hub-side nav button[aria-current=page]:after{content:"";position:absolute;inset:auto 8px 0;height:4px;background:#e86a1e;border-radius:3px 3px 0 0}
+ .simple .hub-switch{display:flex;gap:12px;align-items:center;margin-left:auto;padding:0}
+ .simple .hub-switch label{margin:0;font-size:14px;white-space:nowrap}
+ .simple .hub-side .hub-switch select{min-width:130px;width:auto;max-width:168px}
+ .simple>main{width:min(92%,1160px);padding-top:28px}
+ .simple>main>header{margin-bottom:20px}
+ .simple>main>header h1{letter-spacing:-.035em;outline:none}
+ .simple>main>footer{font-size:13px;color:var(--muted);padding-top:14px;margin-top:28px;border-top:1px solid #dbe3ec}
+ .simple>main>footer span{margin-right:auto}
+ .simple>main>header button,.simple>main .film-grid button{font-size:15px}
+ .simple>main .reply-count{padding:2px 7px;background:#e6eff9;color:var(--navy);border-radius:5px;font-variant-numeric:tabular-nums}
+ .simple>main .film-back{margin:-10px 0 6px}
+ .simple .film-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,29%);gap:24px;align-items:start}
+ .simple .film-grid.teaching{grid-template-columns:minmax(0,1fr) minmax(340px,36%)}
+ .simple .game-film,.simple .clip-list,.simple>main .film-grid>section,.simple>main .follow-up>section{background:white;border:1px solid #dbe3ec;box-shadow:0 3px 6px #17385e04;border-radius:15px;padding:22px;min-width:0}
+ .simple .clip-heading,.simple .clip-moments{display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .simple .clip-heading small{font-size:14px;font-weight:600;margin-bottom:5px}
+ .simple .clip-heading h2{font-size:clamp(22px,1.9vw,27px);line-height:1.15;letter-spacing:-.025em}
+ .simple .clip-heading button{white-space:nowrap;min-height:48px;padding-inline:20px}
+ .simple>main .clip-goal{font-size:17px;color:#374e62;margin:10px 0 17px}
+ .simple .clip-player{background:#102236;border-radius:10px;overflow:hidden;color:white}
+ .simple .clip-player video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;cursor:pointer}
+ .simple .clip-full{position:fixed;inset:0;display:flex;flex-direction:column;z-index:20;background:#000;border-radius:0}
+ .simple .clip-full video{min-height:0;flex:1}
+ .simple .clip-controls{display:flex;align-items:center;gap:13px;padding:6px 10px;font-size:14px;font-variant-numeric:tabular-nums}
+ .simple .clip-controls input{flex:1;min-width:22px;border:none;padding:0;margin:0;background:none;accent-color:#ff954d;cursor:pointer}
+ .simple>main .clip-controls :is(select,button){color:white;background:transparent;border:none;min-width:44px;padding:8px;justify-content:center}
+ .simple>main .clip-controls select{background:#243d55;color:white;padding-inline:9px 3px}
+ .simple>main .clip-controls button:first-child{min-width:90px;background:#fff;color:#123b6d}
+ .simple>main .clip-controls button:last-child:hover{color:#123b6d}
+ .simple>main .clip-controls :focus-visible{outline-color:#ffaf6f;outline-offset:1px}
+ .simple .clip-moments{justify-content:start;flex-wrap:wrap;font-size:15px;margin-top:16px}
+ .simple .clip-moments strong{margin-right:5px}
+ .simple>main .clip-moments button{padding-inline:18px}
+ .simple>main .clip-cue:not(:empty){color:var(--navy);margin-top:10px}
+ .clip-transcript{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .simple .film-credit{font-size:13px;color:#52677c;line-height:1.55;margin-top:18px}
+ .simple>main .film-credit a{display:inline;font-size:13px;color:#164d80;text-underline-offset:3px}
+ .simple .film-credit small{font-size:12px;margin-top:2px}
+ .simple>main .clip-list label.compact-chooser,.simple .assign-title{display:none}
+ .simple .clip-list{padding:20px 14px 14px}
+ .simple .clip-list h2{margin:0 8px 13px;font-size:20px}
+ .simple .clip-list>div{display:grid;gap:6px}
+ .simple>main .clip-list button{width:100%;background:white;border:2px solid transparent;justify-content:flex-start;padding:10px;gap:14px;border-radius:10px;color:#142d46}
+ .simple>main .clip-list button[aria-pressed=true]{border-color:#1c5793;background:#edf5fc;color:var(--navy)}
+ .simple .clip-list img{width:36%;max-width:107px;aspect-ratio:16/10;object-fit:cover;border-radius:6px}
+ .simple .clip-list strong{font-size:17px}
+ .simple .clip-list small{font-weight:500;margin-top:4px;font-size:14px}
+ .simple .teaching .compose-inputs,.simple .assigned-done{display:grid;gap:14px;grid-template-columns:1fr}
+ .simple .assigned-done strong{color:#156446}
+ .simple .teaching label select{width:100%}
+ .simple .dev-groups>details>summary{font-size:17px;font-weight:700}
+ .simple .ccr-simple :is(.ccr-filter,.ccr-draw,.ccr-clean,.ccr-legend,.ccr-steps,.ccr-caption,.ccr-frames,[aria-label="Loop rehearsal"],.ccr-ball,.ccr-lens){display:none}
+ .simple .ccr-simple .ccr-transport{padding:9px 0}
+ .simple .ccr-simple :is(button,select){min-height:44px;min-width:44px}
+ .simple .ccr-decision{padding:12px 0 0;border-top:1px solid #365067;display:flex;gap:16px;align-items:center;font-size:16px;color:#fff}
+ .simple .ccr-decision div{flex:1}
+ .simple .ccr-decision p{color:#cddde9;margin:5px 0 0;font-size:15px;line-height:1.4}
+ @media(min-width:901px) and (max-height:850px){
+  .simple .hub-side nav button{min-height:60px}
+  .simple>main{padding-top:17px;width:min(94%,1020px)}
+  .simple>main>header{margin-bottom:12px}
+  .simple .game-film{padding:17px}
+  .simple .clip-heading small{margin-bottom:2px}
+  .simple>main .clip-goal{margin:6px 0 11px}
+  .simple .clip-moments{margin-top:10px}
+  .simple .clip-controls{padding-block:4px}
+  .simple .film-credit{margin-top:9px}
+ }
+ @media(max-width:1080px){
+  .simple .hub-side{gap:20px;padding-inline:3%}
+  .simple .hub-side nav{gap:0}
+  .simple .hub-side nav button{padding:0 10px}
+  .simple .hub-switch label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .simple>main{width:94%}
+  .simple .film-grid{gap:16px}
+  .simple .clip-controls{gap:7px}
+ }
+ @media(max-width:900px){
+  .simple .hub-side{flex-wrap:wrap;gap:4px;padding-top:10px}
+  .simple .hub-side nav{order:1;flex-basis:100%}
+  .simple .hub-side nav button{flex:1;justify-content:center;min-height:52px}
+  .simple .film-grid,.simple .film-grid.teaching{grid-template-columns:100%}
+  .simple .film-grid .clip-list{order:-1;padding:0;background:transparent;border:none;box-shadow:none}
+  .simple>main .clip-list label.compact-chooser{display:flex;align-items:center;gap:10px;color:var(--navy);font-weight:600}
+  .simple>main .compact-chooser select{flex:1;width:100%;margin:0;min-width:0;font-size:16px}
+  .simple .film-grid.assigning .compose{order:-1}
+  .simple .assign-title{display:block;margin-top:5px}
+  .simple .clip-list>div,.simple .clip-list h2{display:none}
+  .simple .game-film,.simple .clip-list,.simple>main .film-grid>section{padding:16px}
+  .simple .hub-side:not(:has(nav)){padding-bottom:10px}
+  .simple .hub-switch label{position:static;clip-path:none;width:auto;height:auto}
+ }
+ @media(max-width:640px){
+  .simple .hub-brand{font-size:16px;gap:5px}
+  .simple .hub-brand svg{height:28px;width:28px}
+  .simple .hub-side .hub-switch select{min-width:0;width:132px;font-size:14px}
+  .simple .hub-side nav button{font-size:14px;min-width:0;padding:0 2px;flex:auto}
+  .simple .hub-side nav button svg,.simple>main>header button>svg,.simple .clip-heading button svg,.simple .clip-controls button span{display:none}
+  .simple>main{padding-top:18px}
+  .simple>main>header{margin-bottom:14px}
+  .simple>main>header h1{font-size:26px}
+  .simple>main>header button,.simple .clip-heading button{font-size:14px;padding-inline:10px;min-height:44px}
+  .simple .game-film,.simple .clip-list{padding:14px}
+  .simple .clip-heading small{font-size:13px}
+  .simple .clip-heading h2{font-size:21px}
+  .simple>main .clip-goal{font-size:16px;margin-bottom:13px}
+  .simple .clip-player{margin-inline:-14px;border-radius:0}
+  .simple .clip-full{margin:0}
+  .simple .clip-controls{gap:6px;padding:5px 6px;font-size:12px}
+  .simple>main .clip-controls button:first-child{min-width:44px}
+  .simple .clip-moments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+  .simple .clip-moments strong{grid-column:1/-1}
+  .simple>main .clip-moments button{padding:4px;font-size:14px}
+  .simple .clip-list>div{grid-template-columns:1fr;gap:2px}
+  .simple>main .clip-list button{padding:6px 9px}
+  .simple .clip-list img{max-width:88px}
+  .simple .clip-list h2{margin-bottom:8px}
+  .simple .ccr-simple .ccr-decision{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .simple .ccr-decision div{grid-column:1/-1;grid-row:1}
+  .simple .ccr-simple .ccr-brand,.simple .ccr-simple .ccr-paths{display:none}
+  .simple .ccr-simple .ccr-top{justify-content:space-between}
+  .simple .ccr-simple .ccr-head .ccr-title{flex-basis:100%}
+  .simple .ccr-simple .ccr-head button{flex:auto}
+ }
+ @media(max-width:480px){
+  .simple .hub-switch label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ }
+ @media(max-width:360px){
+  .simple>main>header h1{font-size:23px}
+  .simple .clip-controls>span{display:none}
+  .simple .hub-side nav button{font-size:13px}
+  .simple .clip-heading h2{font-size:19px}
+  .simple>main .clip-heading button{padding-inline:8px;font-size:13px}
+ }
+}

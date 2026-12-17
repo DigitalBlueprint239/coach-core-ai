@@ -36,6 +36,11 @@ export type EditorActionV4 =
 
 const check = (play: PlayDocV4) => ({ problems: validateFormation(formationOf(play)), invalid: validatePlayDocV4(play) });
 
+// Undo/redo changes the football, never the revision against which the next save must compare.
+function atBase(play: PlayDocV4, source: EditorSource): PlayDocV4 {
+  return source.kind === 'stored' && play.revision !== source.revision ? { ...play, revision: source.revision } : play;
+}
+
 export function initEditorV4(play: PlayDocV4, source: EditorSource, dirty = false): EditorStateV4 {
   return { play, source, past: [], future: [], dirty, ...check(play) };
 }
@@ -55,19 +60,18 @@ export function editorReducerV4(s: EditorStateV4, a: EditorActionV4): EditorStat
     case 'undo': {
       const previous = s.past[s.past.length - 1];
       if (!previous) return s;
-      return { ...s, play: previous, past: s.past.slice(0, -1), future: [s.play, ...s.future], dirty: true, ...check(previous) };
+      return { ...s, play: atBase(previous, s.source), past: s.past.slice(0, -1), future: [s.play, ...s.future], dirty: true, ...check(previous) };
     }
     case 'redo': {
       const [next, ...rest] = s.future;
       if (!next) return s;
-      return { ...s, play: next, past: [...s.past, s.play].slice(-MAX_HISTORY), future: rest, dirty: true, ...check(next) };
+      return { ...s, play: atBase(next, s.source), past: [...s.past, s.play].slice(-MAX_HISTORY), future: rest, dirty: true, ...check(next) };
     }
     case 'saved': {
       const source: EditorSource = { kind: 'stored', id: a.id, revision: a.revision };
-      // The stored play carries the new revision; edits made while the save was in flight stay unsaved.
-      if (s.play === a.play) return { ...s, source, play: { ...s.play, revision: a.revision }, dirty: false };
-      if (s.past.includes(a.play)) return { ...s, source };
-      return s; // a different play was opened meanwhile
+      // Only the active editing session may dispatch an acknowledgement. An undo or a new edit
+      // can move the submitted snapshot out of both history stacks before that acknowledgement.
+      return { ...s, source, play: atBase(s.play, source), dirty: s.play !== a.play };
     }
   }
 }

@@ -76,6 +76,26 @@ describe('assignments belong to a player id', () => {
 });
 
 describe('routes', () => {
+  it('FB-006 refuses a reversed stem, including numeric depth changes', () => {
+    const p = assignRoute(fresh(), 'p9', 'corner');
+    expect(assignRoute(p, 'p9', 'corner', 2)).toBe(p);
+    expect(setRouteDepth(p, 'p9', 5)).toBe(p);
+    expect(routeOf(setRouteDepth(p, 'p9', 5.5), 'p9')!.points[0].y).toBe(0.5);
+  });
+
+  it('FB-004 invalidates the read after any real route, alignment, protection or motion change', () => {
+    const p = playFromConceptV4('t1', PASS_CONCEPTS.find(c => c.id === 'smash')!, doubles()).play;
+    expect(p.read).toHaveLength(3);
+    expect(flipPlay(p).read).toEqual(p.read);
+    expect(assignRoute(p, 'p8', 'hitch').read).toEqual(p.read);
+    for (const changed of [assignRoute(p, 'p8', 'go'), setRouteDepth(p, 'p9', 10),
+      moveRoutePoint(p, 'p8', 0, {x: 2, y: 4}), setBlock(p, 'p9', 'base'), movePlayer(p, 'p9', {x: -8, y: -2}),
+      setProtect(p, 'p7', 'slide'), setMotion(p, 'p10', 'jet'), removeJob(p, 'p8'), clearPlayer(p, 'p9')]) {
+      expect(changed.read).toEqual([]);
+      valid(changed);
+    }
+    expect(p.read).toHaveLength(3);
+  });
   it('a library route stores its resolved shape and the template it came from', () => {
     const play = assignRoute(fresh(), 'p8', 'corner', 14);
     const route = routeOf(play, 'p8')!;
@@ -131,6 +151,18 @@ describe('routes', () => {
 });
 
 describe('play-level edits', () => {
+  it.each(['left', 'middle', 'right'] as const)('FB-009 preserves player jobs, mirrors line roles and restores the %s hash', hash => {
+    const original = setLabel(setBlock(fresh(), 'p1', 'down'), 'p1', 'Blue');
+    original.ball.hash = hash;
+    const mirror = flipPlay(original);
+    expect(mirror.players.slice(0, 5).map(p => p.role)).toEqual(['RT', 'RG', 'C', 'LG', 'LT']);
+    expect(mirror.players.find(p => p.id === 'p1')).toMatchObject({role: 'RT', label: 'Blue'});
+    expect(jobOf(mirror, 'p1')).toEqual(jobOf(original, 'p1'));
+    expect(flipPlay(mirror)).toEqual(original);
+    const trips = createPlayDocV4('t1', SPREAD_FORMATIONS.find(f => f.id === 'trips-right')!);
+    expect(flipPlay(trips).formation.name).toBe('Trips Left');
+    expect(flipPlay(flipPlay(trips))).toEqual(trips);
+  });
   it('flip mirrors players, routes, templates, ball and defense, keeps ids, and twice is the original', () => {
     const play = setDefense(assignRoute(assignRoute(fresh(), 'p8', 'corner'), 'p9', 'out'), 'cover-3');
     const flipped = flipPlay(play);

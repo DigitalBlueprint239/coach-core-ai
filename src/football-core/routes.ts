@@ -27,6 +27,28 @@ export const ROUTES: Record<RouteId, RouteDef> = {
   swing: { name: 'Swing', plainName: 'Swing out', defaultDepth: 1, shape: D => [{ o: 3, d: -0.5 }, { o: 9, d: D }] },
 };
 
+/**
+ * Shortest template depth that preserves its shape on the editor's half-yard grid.
+ * A break needs a forward stem and a comeback needs room to return. A Swing
+ * deliberately starts behind the receiver. These limits are geometry, not play calls.
+ * Stored paths (including older, shallower routes) must never be redrawn to fit.
+ */
+export function minimumRouteDepth(routeId: RouteId): number {
+  switch (routeId) {
+    case 'corner':
+    case 'post': return 5.5;
+    case 'sail':
+    case 'slant':
+    case 'wheel': return 3.5;
+    case 'comeback': return 3;
+    case 'flat': return 2.5;
+    case 'curl': return 2;
+    case 'hitch': return 1.5;
+    case 'swing': return 0;
+    default: return 0.5;
+  }
+}
+
 /** The route's points in field yards, starting at the receiver; "outside" follows the receiver's side. */
 export function routePath(route: RouteId, from: Yards, side: 'left' | 'right', depth?: number): Yards[] {
   const def = ROUTES[route];

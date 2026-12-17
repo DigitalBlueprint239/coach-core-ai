@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
+// Keep the SDK mocks below behind the same startup checks as a configured browser.
+vi.stubEnv('REACT_APP_FIREBASE_API_KEY', 'local-emulator-only');
+vi.stubEnv('REACT_APP_FIREBASE_AUTH_DOMAIN', '127.0.0.1');
+vi.stubEnv('REACT_APP_FIREBASE_PROJECT_ID', 'demo-coach-core');
+vi.stubEnv('REACT_APP_FIREBASE_APP_ID', '1:123:web:demo');
+
 // Mock firebase/app
 vi.mock('firebase/app', () => ({
   initializeApp: vi.fn(() => ({ name: '[DEFAULT]' })),

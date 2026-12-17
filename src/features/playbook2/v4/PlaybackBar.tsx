@@ -3,13 +3,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { PlayTimeline } from '../../../football-core';
 
 export type PlaybackBarProps = {
-  timeline: PlayTimeline;
+  timeline: Pick<PlayTimeline, 'duration'>;
+  run?: boolean;
   /** Seconds after the snap, or null when the coach is editing. */
   time: number | null;
   onTime(time: number | null): void;
 };
 
-export const PlaybackBar: React.FC<PlaybackBarProps> = ({ timeline, time, onTime }) => {
+export const PlaybackBar: React.FC<PlaybackBarProps> = ({ timeline, time, onTime, run }) => {
   const [playing, setPlaying] = useState(false);
   const report = useRef(onTime);
   report.current = onTime;
@@ -54,7 +55,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ timeline, time, onTime
         onChange={e => { setPlaying(false); onTime(Number(e.target.value)); }}
       />
       {time !== null && <button type="button" className="pb2-btn" onClick={() => onTime(null)}>Back to editing</button>}
-      <span className="pb2-muted">Same speed for every player; not real timing.</span>
+      <span className="pb2-muted">{run ? 'Teaching pace · Release only after the down defender is secure.' : 'Same speed for every player; not real timing.'}</span>
     </div>
   );
 };

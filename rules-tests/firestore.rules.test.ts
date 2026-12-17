@@ -3,7 +3,7 @@
  * Users: alice owns team t1, bob owns team t2. Runs against the emulator (npm run test:rules).
  */
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertFails,
   assertSucceeds,
@@ -12,6 +12,8 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   addDoc,
+  arrayRemove,
+  writeBatch,
   collection,
   deleteDoc,
   doc,
@@ -26,7 +28,7 @@ import {
 
 let env: RulesTestEnvironment;
 
-const alice = () => env.authenticatedContext('alice').firestore();
+const alice = () => env.authenticatedContext('alice', { coachApproved: true, email_verified: true }).firestore();
 const bob = () => env.authenticatedContext('bob').firestore();
 const carol = () => env.authenticatedContext('carol').firestore(); // a listed member of t1, not its owner
 const anonymous = () => env.unauthenticatedContext().firestore();
@@ -59,10 +61,49 @@ beforeEach(async () => {
 });
 
 describe('teams', () => {
-  it('the owner can read, update and delete their team', async () => {
+  it.each(['guest', 'bob', 'parent', 'player'])('keeps restricted records private from %s', async uid => {
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await updateDoc(doc(db, 'teams/t1'), { memberIds: ['alice', 'parent', 'player'] });
+      for (const path of ['plays/p1/revisions/1', 'publishedPlays/p1_r1']) {
+        await setDoc(doc(db, path), { teamId: 't1', playId: 'p1', revision: 1 });
+      }
+    });
+    const db = uid === 'guest' ? anonymous() : uid === 'bob' ? bob()
+      : env.authenticatedContext(uid, { role: uid, email_verified: true }).firestore();
+    for (const path of ['teams/t1', 'users/alice', 'plays/p1', 'practicePlans/pp1',
+      'plays/p1/revisions/1', 'publishedPlays/p1_r1']) {
+      const record = doc(db, path);
+      await assertFails(getDoc(record));
+      await assertFails(updateDoc(record, { name: 'replacement' }));
+      await assertFails(deleteDoc(record));
+    }
+  });
+
+  it('the owner can read and update but must archive instead of orphaning records', async () => {
+    const history = ['plays/p1/revisions/1', 'publishedPlays/p1_r1'];
+    await env.withSecurityRulesDisabled(async context => {
+      for (const path of history) {
+        await setDoc(doc(context.firestore(), path), { teamId: 't1', playId: 'p1', revision: 1 });
+      }
+    });
     await assertSucceeds(getDoc(doc(alice(), 'teams/t1')));
     await assertSucceeds(updateDoc(doc(alice(), 'teams/t1'), { name: 'Eagles 2' }));
-    await assertSucceeds(deleteDoc(doc(alice(), 'teams/t1')));
+    await assertFails(deleteDoc(doc(alice(), 'teams/t1')));
+    await assertSucceeds(updateDoc(doc(alice(), 'teams/t1'), { archived: true }));
+    await assertFails(getDoc(doc(alice(), 'practicePlans/pp1')));
+    await assertFails(getDoc(doc(alice(), 'plays/p1')));
+    await assertFails(deleteDoc(doc(alice(), 'plays/p1')));
+    for (const path of history) {
+      await assertFails(getDoc(doc(alice(), path)));
+      await assertFails(deleteDoc(doc(alice(), path)));
+    }
+    await assertFails(updateDoc(doc(alice(), 'teams/t1'), { archived: false, name: 'changed' }));
+    await assertFails(updateDoc(doc(bob(), 'teams/t1'), { archived: false }));
+    await assertSucceeds(updateDoc(doc(alice(), 'teams/t1'), { archived: false }));
+    expect((await getDoc(doc(alice(), 'practicePlans/pp1'))).data()?.name).toBe('Tuesday');
+    expect((await getDoc(doc(alice(), 'plays/p1'))).data()?.name).toBe('Mesh');
+    for (const path of history) expect((await getDoc(doc(alice(), path))).data()?.revision).toBe(1);
   });
 
   it("another coach cannot read someone else's team", async () => {
@@ -86,21 +127,88 @@ describe('teams', () => {
         code: 'ABCD2345',
         ownerId: 'alice',
         memberIds: ['alice'],
-        memberDetails: [{ id: 'alice', email: 'a@example.com', role: 'owner', joinedAt: new Date() }],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }),
     );
   });
 
-  it("the app's 'my teams' query (memberIds array-contains me) is allowed for my own uid only", async () => {
-    await assertSucceeds(getDocs(query(collection(alice(), 'teams'), where('memberIds', 'array-contains', 'alice'))));
+  it('only owners can query the full team documents', async () => {
+    await assertSucceeds(getDocs(query(collection(alice(), 'teams'), where('ownerId', '==', 'alice'))));
+    await assertFails(getDocs(query(collection(carol(), 'teams'), where('memberIds', 'array-contains', 'carol'))));
     await assertFails(getDocs(query(collection(bob(), 'teams'), where('memberIds', 'array-contains', 'alice'))));
   });
 
-  it('a listed member can read the team but not change it', async () => {
-    await assertSucceeds(getDoc(doc(carol(), 'teams/t1')));
+  it('F19: a listed member can read only their own membership, never the owner document', async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      await updateDoc(doc(db, 'teams/t1'), {
+        memberDetails: [{ id: 'alice', email: 'owner@example.test' }],
+        playbook: { terminology: { smash: 'private' } },
+      });
+      await setDoc(doc(db, 'teamMemberships/carol/entries/t1'), { name: 'Eagles', ownerId: 'alice' });
+    });
+    const mine = collection(carol(), 'teamMemberships/carol/entries');
+    expect((await assertSucceeds(getDocs(mine))).docs.map(row => row.data())).toEqual([{ name: 'Eagles', ownerId: 'alice' }]);
+    await assertFails(getDocs(collection(bob(), 'teamMemberships/carol/entries')));
+    await assertFails(setDoc(doc(carol(), 'teamMemberships/carol/entries/t2'), { name: 'spoof', ownerId: 'carol' }));
+    await assertFails(getDoc(doc(carol(), 'teams/t1')));
     await assertFails(updateDoc(doc(carol(), 'teams/t1'), { name: 'Carol FC' }));
+  });
+
+  it('F20: self-leave removes exactly one membership and its projection in one commit', async () => {
+    const path = 'teamMemberships/carol/entries/t1';
+    await env.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      await updateDoc(doc(db, 'teams/t1'), { memberIds: ['alice', 'bob', 'carol'] });
+      await setDoc(doc(db, path), { name: 'Eagles', ownerId: 'alice' });
+    });
+    const db = carol();
+    const team = doc(db, 'teams/t1');
+    const row = doc(db, path);
+    await assertFails(deleteDoc(row));
+    await assertFails(updateDoc(team, { memberIds: arrayRemove('carol') }));
+    await assertFails(updateDoc(doc(alice(), 'teams/t1'), { memberIds: arrayRemove('carol') }));
+    for (const change of [
+      { memberIds: ['alice'] }, { memberIds: ['alice', 'bob', 'extra'] },
+      { memberIds: ['alice', 'bob'], ownerId: 'bob' }, { memberIds: ['alice', 'bob'], name: 'spoof' },
+      { memberIds: ['alice', 'bob'], playbook: {} }, { memberIds: ['bob', 'alice'] },
+    ]) {
+      await assertFails(writeBatch(db).update(team, change).delete(row).commit());
+    }
+    await assertSucceeds(writeBatch(db).update(team, { memberIds: arrayRemove('carol') }).delete(row).commit());
+    expect((await getDoc(doc(alice(), 'teams/t1'))).data()?.memberIds).toEqual(['alice','bob']);
+    expect((await getDoc(row)).exists()).toBe(false);
+    await assertFails(getDoc(team));
+    await assertFails(getDoc(doc(db, 'plays/p1')));
+    await assertFails(updateDoc(team, { memberIds: ['alice','bob','carol'] }));
+  });
+
+  it('F21: neither registration, verified email alone, nor an unverified coach can create a team', async () => {
+    await assertFails(setDoc(doc(bob(), 'users/bob'), { coachApproved: true }));
+    await assertFails(updateDoc(doc(alice(), 'users/alice'), { coachApproved: true }));
+    for (const claims of [{}, { email_verified: true }, { coachApproved: true, email_verified: false },
+      { email_verified: true, coachApproved: 'true' }, { email_verified: true, role: 'coach' }]) {
+      const db = env.authenticatedContext('new', claims).firestore();
+      await assertFails(setDoc(doc(db, 'teams/t3'), { name: 'New', memberIds: ['new'], ownerId: 'new' }));
+    }
+    await assertFails(setDoc(doc(alice(), 'teams/t3'), {
+      name: 'Invalid', memberIds: ['alice'], ownerId: 'alice', memberDetails: [{ email: 'x@example.test' }],
+    }));
+  });
+
+  it('an owner removes a member and their directory row together, without changing owners', async () => {
+    const path = 'teamMemberships/carol/entries/t1';
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), path), { name: 'Eagles', ownerId: 'alice' });
+    });
+    const db = alice();
+    const team = doc(db, 'teams/t1');
+    await assertFails(updateDoc(team, { memberIds: ['alice', 'carol', 'bob'] }));
+    await assertSucceeds(writeBatch(db).update(team, { memberIds: arrayRemove('carol') })
+      .delete(doc(db, path)).commit());
+    expect((await getDoc(doc(carol(), path))).exists()).toBe(false);
+    await assertFails(getDoc(doc(carol(), 'plays/p1')));
   });
 
   it('searching every team by join code is denied (the app no longer does this)', async () => {
