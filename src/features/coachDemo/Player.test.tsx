@@ -7,6 +7,13 @@ import {freshDay,type Day} from './practice';
 import {checkFor, topics} from './lessonTopics';
 import {answer,coach,issue,lesson} from './training';
 
+// Exercise the licensed-clip UI without embedding any film or making network requests.
+vi.mock('./filmAssets', () => ({
+  handoff: 'fixture-handoff.mp4', block: 'fixture-block.mp4',
+  tackle: 'fixture-tackle.mp4', pick: 'fixture-catch.mp4',
+  meshPoster: 'mesh.jpg', blockPoster: 'block.jpg', tacklePoster: 'tackle.jpg', pickPoster: 'catch.jpg',
+}));
+
 const show=(day:Day)=>render(<Player day={day} change={vi.fn()} moveOn={vi.fn()}/>);
 function PracticePlayer({initial}: {initial:Day}){
   const [day,change]=React.useState(initial);
