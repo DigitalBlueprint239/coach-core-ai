@@ -1,3 +1,7 @@
+# Current draft
+
+Read [the agent handoff](docs/agent-handoff/START_HERE.md) and [synthetic demo guide](docs/agent-handoff/DEMO_ACCESS.md) first. Older instructions below describe a separate emulator study. Its media and prior evidence may be available only locally.
+
 # Coach Core AI · Local coaching demo
 
 **December 13, 2026 · Motion and contact study.** After installing packages below, run
