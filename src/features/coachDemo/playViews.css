@@ -56,6 +56,7 @@
   .hub>main .pb-library .pb-tools{display:grid;grid-template-columns:auto auto 44px;gap:3px 8px}
   .hub>main .pb-library .pb-tools input{grid-column:1/-1;grid-row:2;width:100%;margin:0}
   .hub>main .pb-library .pb-tools button{padding:8px}
+  .hub>main .pb-library .pb-tools .pb-defenders{grid-column:1/-1}
 }
 @container(max-width:300px){
   .hub>main .pb-library .pb-tools{grid-template-columns:1fr 44px}
@@ -63,3 +64,22 @@
   .hub>main .pb-library .pb-tools input{grid-row:3}
   .hub .pb-library .staff-fields{grid-template-columns:1fr}
 }
+
+.hub>main .pb-launch button.hub-primary.pb-run:disabled {
+  color:#48596b;background:#eef2f6;border:1px solid #bccad6;opacity:1;cursor:not-allowed;
+}
+.hub .pb-setup {
+  flex:1 0 100%;width:100%;min-width:0;box-sizing:border-box;
+  display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;
+  padding:10px 12px;border-left:3px solid #c06a12;border-radius:6px;
+  background:#fff6e6;color:#3a2c18;font-size:14px;line-height:1.45;
+}
+.hub .pb-setup span {flex:1 1 196px}
+.hub .pb-setup strong {display:block}
+.hub>main .pb-setup button {min-height:44px;background:white;color:#163754;border-color:#ba9055}
+.hub .staff-play>.pb-launch {margin:10px 0;flex-direction:row;gap:6px 12px}
+.hub .staff-play>.pb-launch .pb-run {order:-1}
+.hub .cc-install b[data-before-run]:focus,.hub .pb-run:focus {
+  outline:3px solid #086885;outline-offset:3px;
+}
+.hub .cc-install b[data-before-run] {display:block;scroll-margin:1rem}

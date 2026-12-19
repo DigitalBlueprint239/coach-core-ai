@@ -3,10 +3,13 @@ import { createPortal, flushSync } from 'react-dom';
 import { Printer } from 'lucide-react';
 import type { PlayDocV4 } from '../../../football-core';
 import { jurisdictionForPlay, sidelineOutputs } from '../../../football-core/jurisdiction';
+import {customRunChoices,customRunJobs,customRunProblem} from '../../../football-core/customRun';
 import { inspectPlayV4 } from '../../../football-core/checksV4';
 import { PlayCard, type CardProps } from './PlayCard';
 import { PlayStamp } from './PlayStamp';
+import { defensiveLook } from './defensiveLook';
 import { useInstall } from './useInstall';
+import { preSnapCall } from './preSnapCue';
 import { FieldSheetV4 } from './FieldSheetV4';
 import './playbook4.css';
 import './outputCards.css';
@@ -44,24 +47,43 @@ export function PrintActions({ play, format, choose, print, demo }: {
 }
 
 /** The print DOM enforces the same gate as the toolbar, including Ctrl+P. */
+function ScoutKeys({play}:{play:PlayDocV4}){
+  const run=customRunChoices(play);
+  if(run&&!customRunProblem(play)){
+    const jobs=customRunJobs(play);
+    const title=(role:string)=>jobs[play.players.find(p=>p.role===role)!.id].title;
+    return <p><b>Called handoff</b> · RB {title('RB')} · FB {title('FB')}
+      {run.kind!=='iso'&&' · '+run.puller+' '+title(run.puller)}
+      <br/>{run.climb} climbs to WILL once {run.stay} secures {run.lineman}.</p>;
+  }
+  if(play.concept?.id!=='custom-pass@1')return null;
+  const {qb,protection}=inspectPlayV4(play);
+  return <p><b>QB</b> · {qb.kind==='coach'?
+    qb.orderedIds.map(id=>play.players.find(p=>p.id===id)?.role).join(' → '):'Confirm the read'}
+    {protection&&' · '+protection.title}</p>;
+}
+
 export function PrintOutput({ format, ...props }: CardProps & { format: PrintFormat }) {
   const { reason, projected: play, badge, staff } = useOutput(props.play, format);
   const { latestRevision, draft, teamName } = props;
+  const movement = preSnapCall(play, format==='play'||format==='scout');
   const { qb, zone } = inspectPlayV4(play);
   return <div className="pb4-print" aria-hidden="true">
     {reason ? <p>Printing paused. {reason}</p> : format === 'play' ? <PlayCard {...props}/> :
       <article className={'pb4-output pb4-' + format} aria-label={formats[format]}>
         <header>{teamName} · {formats[format]}{draft && ' · Unsaved draft'}</header>
         <h2>{play.name}</h2>
-        <p>{play.formation.name} · strength {play.formation.strength} · {play.ball.hash} hash</p>
+        <p>{play.formation.name} · strength {play.formation.strength} · {play.ball.hash} hash{play.defense&&' · vs '+defensiveLook(play)}</p>
+        {movement && <p><b>Before the snap</b> · {movement}</p>}
         {format === 'scout' && <FieldSheetV4 play={play} readOrder={qb.orderedIds} zone={zone} readOnly/>}
+        {format==='scout'&&<ScoutKeys play={play}/>}
         <PlayStamp play={play} staffVersion={staff.version} badge={badge} latestRevision={latestRevision}/>
       </article>}
   </div>;
 }
 
 /** Only the chosen card gets a print surface. The offline library may show several plays at once. */
-export function DemoPrintCards({ play, latestRevision, draft }: Omit<CardProps, 'teamName'>) {
+export function DemoPrintCards({ play, latestRevision, draft, catalogPreview }: Omit<CardProps, 'teamName'> & {catalogPreview?:boolean}) {
   const [format, choose] = useState<PrintFormat>('play');
   const [active, show] = useState(false);
   useEffect(() => {
@@ -75,6 +97,6 @@ export function DemoPrintCards({ play, latestRevision, draft }: Omit<CardProps, 
       window.print();
     }}/>
     {active && createPortal(<PrintOutput play={play} format={format} latestRevision={latestRevision}
-      teamName="Harbor Falcons" draft={draft}/>, document.body)}
+      teamName={catalogPreview?'Harbor Falcons · Catalog preview · Check team install separately':'Harbor Falcons'} draft={draft}/>, document.body)}
   </>;
 }

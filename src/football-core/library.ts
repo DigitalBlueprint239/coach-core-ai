@@ -1,3 +1,4 @@
+import { liveFronts } from './content/fronts';
 import { PASS_CONCEPTS } from './content/concepts.pass';
 import { COVERAGES, FRONT_43_OVER } from './content/defense.43';
 import { SPREAD_FORMATIONS } from './content/formations.spread';
@@ -77,7 +78,9 @@ export function fullLibrary(): Library {
     {
       formations: SPREAD_FORMATIONS,
       concepts: PASS_CONCEPTS,
-      fronts: [FRONT_43_OVER],
+      fronts: [FRONT_43_OVER,...liveFronts.filter(f=>f.id!=='43-over').map(({id,name,summary})=>({
+        id,name,verification:{status:'draft' as const,sources:[],note:summary+' Staff example pending review.'},
+      }))],
       coverages: COVERAGES,
       matchups: MATCHUPS,
     },

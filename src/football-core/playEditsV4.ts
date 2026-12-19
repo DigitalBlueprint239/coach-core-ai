@@ -1,12 +1,19 @@
+import { fiveStudyNames } from './fiveStudy';
+import {isCustomRun} from './customRunIdentity';
+import {gapKind} from './gapIdentity';
+import {fieldCenterX} from './receiverSplits';
 // Edit operations on a v4 play. Pure: each returns a new play and never touches its input.
 // Jobs always use stable player ids. Template roles identify the initial concept slots
 // and detect untouched stock geometry for explicit spot changes. A refit never reassigns
 // jobs (see docs/smart-playbook/SCHEMA_V4.md).
-import { alignDefense } from './defense';
+import { isGame } from './callRules';
+import { alignPlayDefense, isLiveFront, supportsFrontCoverage } from './defense';
+import { SPREAD_FORMATIONS } from './content/formations.spread';
 import { spreadSplits } from './receiverSplits';
 import { slotsFor, strengthOf } from './formations';
 import type { BlockRule, ProtectionRule } from './model';
-import { LIMITS, createPlayDocV4, FIELD_PROFILES, formationOf, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
+import { validMotionTiming } from './jurisdiction';
+import { LIMITS, validMotionOffsets, createPlayDocV4, FIELD_PROFILES, type AssignmentV4, type DefenderV4, type PlayDocV4, type PlayerId, type RouteTemplateRef } from './playDocumentV4';
 import { ROUTES, minimumRouteDepth } from './routes';
 import type { Concept, CoverageId, Formation, OffenseRole, RouteId, Yards } from './types';
 
@@ -42,7 +49,11 @@ function resetChecks(play: PlayDocV4, geometry = false, defense = false): PlayDo
 function withJobs(play: PlayDocV4, assignments: AssignmentV4[]): PlayDocV4 {
   if (JSON.stringify(assignments) === JSON.stringify(play.assignments)) return play;
   const routes = (jobs: AssignmentV4[]) => jobs.filter(a => a.kind === 'route' || a.kind === 'motion');
-  return { ...resetChecks(play, JSON.stringify(routes(play.assignments)) !== JSON.stringify(routes(assignments))), assignments, read: [] };
+  const next:PlayDocV4={ ...resetChecks(play, JSON.stringify(routes(play.assignments)) !== JSON.stringify(routes(assignments))), assignments, read: [] };
+  // Preserve the named response through geometry edits. Never retarget it
+  // to another shift if the original trigger is removed or loses its path.
+  if(play.reaction&&!assignments.some(a=>a.kind==='motion'&&a.playerId===play.reaction!.moverId&&a.path&&a.timing))delete next.reaction;
+  return next;
 }
 function mapPlayer(play: PlayDocV4, id: PlayerId, f: (p: PlayDocV4['players'][number]) => PlayDocV4['players'][number]): PlayDocV4 {
   const before = play.players.find(p => p.id === id);
@@ -51,7 +62,10 @@ function mapPlayer(play: PlayDocV4, id: PlayerId, f: (p: PlayDocV4['players'][nu
   const changed = before.at.x !== after.at.x || before.at.y !== after.at.y ||
     before.role !== after.role || before.onLine !== after.onLine;
   if (!changed && before.label === after.label) return play;
-  return { ...(changed ? resetChecks(play, true) : play), players: play.players.map(p => p.id === id ? after : p), read: changed ? [] : play.read };
+  const updated={ ...(changed ? resetChecks(play, true) : play), players: play.players.map(p => p.id === id ? after : p), read: changed ? [] : play.read };
+  if(changed && (gapKind(play)||isCustomRun(play)||play.concept?.id==='custom-pass@1'||play.concept?.id==='counter-gt@1'||play.concept?.id==='dragon-over')&&play.defense?.coverageId&&matchesAlignment(play))
+    return setDefense(updated,play.defense.coverageId);
+  return changed?refitFront(updated):updated;
 }
 
 export const routeOf = (play: PlayDocV4, id: PlayerId): Route | undefined =>
@@ -74,6 +88,41 @@ function setJob(play: PlayDocV4, id: PlayerId, job: AssignmentV4): PlayDocV4 {
 
 /** Moves one player. His route keeps its shape and moves with him; nobody else's assignment changes. */
 export const movePlayer = (play: PlayDocV4, id: PlayerId, at: Yards): PlayDocV4 => mapPlayer(play, id, p => ({ ...p, at: point(at) }));
+/**
+ * A coach can keep a custom split for 2D or restore the example line. Never
+ * round the installed offsets (e.g. 2.3 yd) through the half-yard drawing grid.
+ * After a mirror the blockers have already swapped roles. Match by current role.
+ */
+export function zoneLineReset(play: PlayDocV4) {
+  if (play.concept?.id !== 'inside-zone@1' || play.concept.family !== 'run' ||
+      play.formation.sourceId !== 'doubles' || play.formation.personnel !== '10') return;
+  const source = SPREAD_FORMATIONS.find(item => item.id === play.formation.sourceId);
+  if (!source) return;
+  const fixes = new Map<string, Formation['players'][number]>();
+  for (const role of ['LT','LG','C','RG','RT']) {
+    const matching = play.players.filter(p => p.role === role);
+    const spot = source.players.find(p => p.role === role);
+    if (matching.length !== 1 || !spot) return;
+    const current = matching[0];
+    if (current.at.x !== spot.at.x || current.at.y !== spot.at.y || current.onLine !== spot.onLine) {
+      fixes.set(current.id, spot);
+    }
+  }
+  if (!fixes.size) return;
+  const roles = [...fixes.values()].map(p => p.role);
+  return {
+    roles,
+    restore: (current: PlayDocV4) => {
+      if (current !== play) return current;
+      const players = current.players.map(p => {
+        const spot = fixes.get(p.id);
+        return spot ? { ...p, at: { ...spot.at }, onLine: spot.onLine } : p;
+      });
+      return refitFront({ ...resetChecks(current, true), players, read: [] });
+    },
+  };
+}
+
 /** Numeric input only snaps the edited axis. Saved formations can have off-grid alignments. */
 export const setAlignmentAxis = (play: PlayDocV4, id: PlayerId, axis: keyof Yards, value: number): PlayDocV4 =>
   Number.isFinite(value) ? mapPlayer(play, id, p => ({ ...p, at: { ...p.at, [axis]: clampYd(snapYd(value)) } })) : play;
@@ -155,10 +204,19 @@ export function removeRoutePoint(play: PlayDocV4, id: PlayerId, index: number): 
 export const setBlock = (play: PlayDocV4, id: PlayerId, rule: BlockRule): PlayDocV4 => setJob(play, id, { kind: 'block', playerId: id, rule });
 export const setProtect = (play: PlayDocV4, id: PlayerId, rule: ProtectionRule): PlayDocV4 => setJob(play, id, { kind: 'protect', playerId: id, rule });
 
-export function setMotion(play: PlayDocV4, id: PlayerId, motion: Motion['motion'] | null): PlayDocV4 {
+export function setMotion(play: PlayDocV4, id: PlayerId, motion: Motion['motion'] | null,
+  movement?: Required<Pick<Motion, 'timing' | 'path'>>): PlayDocV4 {
   if (!has(play, id)) return play;
   const rest = play.assignments.filter(a => !(a.kind === 'motion' && a.playerId === id));
-  return withJobs(play, motion ? [...rest, { kind: 'motion', playerId: id, motion }] : rest);
+  if (motion === null) return withJobs(play, rest);
+  const move: Motion = { kind: 'motion', playerId: id, motion };
+  if (movement) {
+    if (!validMotionTiming(movement.timing) || movement.timing.startsAt < -30 || !validMotionOffsets(movement.path)) return play;
+    move.timing = { ...movement.timing };
+    move.path = movement.path.map(({x,y}) => ({x,y}));
+  }
+  if (play.assignments.some(a => a.kind === 'motion' && a.playerId === id && JSON.stringify(a) === JSON.stringify(move))) return play;
+  return withJobs(play, [...rest, move]);
 }
 
 /** Removes the player's job (route, block, protection or run track). His motion, if any, stays. */
@@ -181,23 +239,31 @@ const afterLookChange = (play: PlayDocV4) =>
 // defenders still match their generated look. Never replace an edited look.
 function matchesAlignment(play: PlayDocV4) {
   const d = play.defense;
-  if (!d?.coverageId || d.frontId !== '43-over' || d.alignedBy !== alignmentVersion(play) ||
+  if (!d?.coverageId || !supportsFrontCoverage(d.frontId,d.coverageId) || d.alignedBy !== alignmentVersion(play) ||
       d.defenders.length !== 11 || !Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return false;
-  return alignDefense(d.coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash).every(a =>
+  return alignPlayDefense(play,d.coverageId).every(a =>
     d.defenders.some(b => b.role === a.role && b.at.x === a.at.x && b.at.y === a.at.y && b.deep === a.deep));
 }
 
+type SplitPolicy = 'preserve-edits' | 'fit-library';
+
 /** Only a deliberate change reflows a stock template. Saved plays never refit on load. */
-export function refitFieldGeometry(play: PlayDocV4, fieldProfileId: string, hash = play.ball.hash): PlayDocV4 {
+export function refitFieldGeometry(play: PlayDocV4, fieldProfileId: string, hash = play.ball.hash,
+  splitPolicy: SplitPolicy = 'preserve-edits'): PlayDocV4 {
   if (!Object.hasOwn(FIELD_PROFILES, fieldProfileId)) return play;
   const field = FIELD_PROFILES[fieldProfileId];
   const next = { ...resetChecks(play), fieldProfileId, ball: { hash }, read: afterLookChange(play) };
-  // A coach editing a stem or depth invalidates the install. Keep those paths
-  // and their starts intact, including a hand-drawn route on a library set.
+  // A library depth change clears the install. On an editor spot change we
+  // can still refit stock starts without re-installing the read. Require a
+  // generated look (or no defense), exact template paths and stock splits.
+  const generated = matchesAlignment(play);
+  const hasPaths = play.assignments.some(a => a.kind === 'motion' && a.path);
+  const fitRoutes = play.install || (generated && (play.defense?.packageId || hasPaths || play.concept?.id==='dragon-over')) ||
+    (splitPolicy === 'fit-library' && (!play.defense || generated));
   const custom = play.assignments.some(a => {
     if (a.kind !== 'route') return false;
     const t = a.template;
-    if (!play.install || !t || t.interpretation !== ROUTE_LIBRARY_VERSION || !Object.hasOwn(ROUTES, t.routeId)) return true;
+    if (!fitRoutes || !t || t.interpretation !== ROUTE_LIBRARY_VERSION || !Object.hasOwn(ROUTES, t.routeId)) return true;
     const points = templatePoints(t.routeId, t.side, t.depth);
     return points.length !== a.points.length || points.some((point, i) =>
       point.x !== a.points[i].x || point.y !== a.points[i].y);
@@ -206,7 +272,30 @@ export function refitFieldGeometry(play: PlayDocV4, fieldProfileId: string, hash
   // its original splits. Accept only the exact middle template for that case.
   const stock = play.ball.hash !== 'middle' && play.assignments.every(a => a.kind === 'protect')
     ? { ...play, ball: { hash: 'middle' as const } } : undefined;
-  const splits = !custom && (spreadSplits(play, field, hash) ?? (stock && spreadSplits(stock, field, hash)));
+  if(play.concept?.id==='counter-gt@1'){
+    const split=(spot:typeof hash,side:number)=>spot==='middle'?10:(spot==='left')===(side<0)?9:12;
+    next.players=play.players.map(p=>{
+      if(!['X','Z'].includes(p.role))return p;
+      const s=Math.sign(p.at.x);
+      if(!s||Math.abs(p.at.x)!==split(play.ball.hash,s))return p;
+      return {...p,at:{...p.at,x:s*split(hash,s)}};
+    });
+  }
+  if(gapKind(play)||isCustomRun(play)){
+    const originalField=FIELD_PROFILES[play.fieldProfileId];
+    const limit=(profile:typeof field,spot:typeof hash,s:number)=>
+      Math.min(18,Math.floor((profile.widthYd/2+s*fieldCenterX(profile,spot)-2)*2)/2);
+    next.players=play.players.map(p=>{
+      if(!originalField||!['X','Z'].includes(p.role))return p;
+      const s=Math.sign(p.at.x);
+      const prior=limit(originalField,play.ball.hash,s);
+      const width=limit(field,hash,s);
+      // Leave edited splits alone unless the coach selected the library refit.
+      if(Math.abs(p.at.x)!==prior && splitPolicy!=='fit-library')return p;
+      return {...p,at:{...p.at,x:s*width}};
+    });
+  }
+  const splits = (!custom || (play.concept?.id==='custom-pass@1'&&generated)) && (spreadSplits(play, field, hash) ?? (stock && spreadSplits(stock, field, hash)));
   if (splits) {
     next.players = play.players.map(p => {
       const split = splits.find(s => s.id === p.id);
@@ -214,8 +303,8 @@ export function refitFieldGeometry(play: PlayDocV4, fieldProfileId: string, hash
     });
   }
   const d = play.defense;
-  if (d?.coverageId && (matchesAlignment(play) || (stock && matchesAlignment(stock)))) {
-    const aligned = alignDefense(d.coverageId, formationOf(next), field, hash);
+  if (d?.coverageId && (generated || (stock && matchesAlignment(stock)))) {
+    const aligned = alignPlayDefense(next,d.coverageId);
     next.defense = { ...d, alignedBy: alignmentVersion(next), defenders: d.defenders.map(player => {
       const updated = aligned.find(a => a.role === player.role)!;
       return { ...player, at: updated.at, deep: updated.deep };
@@ -231,8 +320,8 @@ export function receiverSplitSummary(play: PlayDocV4): string | undefined {
   return 'Boundary splits from the ball · ' + splits.map(s => s.role + ' ' + Math.abs(s.x) + ' yd').join(' · ');
 }
 
-export const setBall = (play: PlayDocV4, hash: PlayDocV4['ball']['hash']): PlayDocV4 =>
-  play.ball.hash === hash ? play : refitFieldGeometry(play, play.fieldProfileId, hash);
+export const setBall = (play: PlayDocV4, hash: PlayDocV4['ball']['hash'], splitPolicy?: SplitPolicy): PlayDocV4 =>
+  play.ball.hash === hash ? play : refitFieldGeometry(play, play.fieldProfileId, hash, splitPolicy);
 
 /** Tags from free text: trimmed, lower-cased, de-duplicated, at most 20. */
 export function setTags(play: PlayDocV4, tags: string[]): PlayDocV4 {
@@ -247,8 +336,8 @@ const oppositeRole: Partial<Record<OffenseRole, OffenseRole>> = { LT: 'RT', RT: 
 // Only the library's directional formation names are safe to rewrite. Preserve
 // custom play names, jersey labels, roster references and the source id.
 function mirroredName({ name, sourceId }: PlayDocV4['formation']) {
-  if (sourceId !== 'trips-right' && sourceId !== 'trey-right') return name;
-  const base = sourceId === 'trips-right' ? 'Trips' : 'Trey';
+  if (sourceId !== 'trips-right' && sourceId !== 'trey-right' && sourceId !== 'i_right') return name;
+  const base = sourceId === 'trips-right' ? 'Trips' : sourceId === 'i_right' ? 'I' : 'Trey';
   if (name === base + ' Right') return base + ' Left';
   if (name === base + ' Left') return base + ' Right';
   return name;
@@ -262,6 +351,7 @@ export function flipPlay(play: PlayDocV4): PlayDocV4 {
     ball: { hash: play.ball.hash === 'middle' ? 'middle' : other(play.ball.hash) },
     players: play.players.map(p => ({ ...p, role: oppositeRole[p.role] ?? p.role, at: mirrorX(p.at) })),
     assignments: play.assignments.map(a => {
+      if (a.kind === 'motion' && a.path) return { ...a, path: a.path.map(mirrorX) };
       if (a.kind !== 'route') return a;
       const route: Route = { ...a, points: a.points.map(mirrorX) };
       if (a.template) route.template = { ...a.template, side: other(a.template.side) };
@@ -285,14 +375,71 @@ export function setDefense(play: PlayDocV4, coverageId: CoverageId | null): Play
       rest.coachingCues=rest.coachingCues.filter(c=>c.side==='offense');
       if(!rest.coachingCues.length)delete rest.coachingCues;
     }
+    delete rest.reaction;
     void _defense;
     return { ...resetChecks(rest, false, true), read: afterLookChange(play) };
   }
   if (!Object.hasOwn(FIELD_PROFILES, play.fieldProfileId)) return play;
-  const defenders: DefenderV4[] = alignDefense(coverageId, formationOf(play), FIELD_PROFILES[play.fieldProfileId], play.ball.hash).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
-  const defense = { coverageId, frontId: '43-over', alignedBy: alignmentVersion(play), defenders };
+  const frontId=play.defense?.frontId??'43-over';
+  if(!supportsFrontCoverage(frontId,coverageId))return play;
+  const defenders: DefenderV4[] = alignPlayDefense(play,coverageId).map((d, i) => ({ id: `d${i + 1}`, role: d.role, at: { ...d.at }, deep: d.deep }));
+  const defense:NonNullable<PlayDocV4['defense']> = { coverageId, frontId, alignedBy: alignmentVersion(play), defenders };
+  const old=play.defense;
+  if(old?.packageId){
+    if(coverageId===old.coverageId){
+      defense.packageId=old.packageId;
+      if(old.rotation)defense.rotation=old.rotation;
+      if(old.pressureIds)defense.pressureIds=[...old.pressureIds];
+    }else if(isGame(old.packageId)&&!old.pressureIds&&!old.rotation&&play.concept?.family!=='run'&&['cover-2','cover-3','cover-4'].includes(coverageId)){
+      defense.packageId=old.packageId;
+    }
+  }
   if (JSON.stringify(play.defense) === JSON.stringify(defense)) return play;
-  return { ...resetChecks(play, false, true), defense, read: afterLookChange(play) };
+  const next={ ...resetChecks(play, false, true), defense, read: afterLookChange(play) };
+  // Defender slot ids can be reused. Keep a call only across a refit
+  // of the same personnel, coverage and pressure.
+  if(old&&(old.coverageId!==coverageId||old.packageId!==defense.packageId||
+    old.rotation!==defense.rotation||JSON.stringify(old.pressureIds)!==JSON.stringify(defense.pressureIds)||
+    defense.defenders.some(d=>old.defenders.find(q=>q.id===d.id)?.role!==d.role)))return resetDefensiveTeaching(next);
+  return next;
+}
+
+// Slot ids survive a new coverage or rush. A response and free-form cues
+// are tied to the former jobs and must not be assigned by slot alone.
+export function resetDefensiveTeaching(play:PlayDocV4):PlayDocV4 {
+  const next={...play};
+  delete next.reaction;
+  if(next.coachingCues){
+    next.coachingCues=next.coachingCues.filter(c=>c.side==='offense');
+    if(!next.coachingCues.length)delete next.coachingCues;
+  }
+  return next;
+}
+
+// Only generated alternate looks move with an editable split. Reload never
+// repairs a saved document. An unrecognized imported front stays unavailable.
+export function refitFront(play:PlayDocV4):PlayDocV4{
+  const look=play.defense;
+  if(!look?.coverageId||(look.frontId==='43-over'&&!look.packageId)||!isLiveFront(look.frontId))return play;
+  return setDefense(play,look.coverageId);
+}
+
+/** Explicit switch. Offensive paths stay authored. Never transfer a pressure,
+ * a front-specific instruction, a defender cue or a climb by its old slot ID. */
+export function setDefensiveFront(play:PlayDocV4,frontId:string):PlayDocV4{
+  const old=play.defense;
+  if(!isLiveFront(frontId)||!Object.hasOwn(FIELD_PROFILES,play.fieldProfileId)||old?.frontId===frontId)return play;
+  const coverage=old?.coverageId&&supportsFrontCoverage(frontId,old.coverageId)?old.coverageId:'cover-3';
+  const next:PlayDocV4={...resetChecks(play,false,true),read:afterLookChange(play),
+    defense:{frontId,coverageId:coverage,alignedBy:'',defenders:[]}};
+  delete next.installPolicy;
+  delete next.reaction;
+  delete next.staffOverrides;
+  if(next.coachingCues){
+    next.coachingCues=next.coachingCues.filter(c=>c.side==='offense');
+    if(!next.coachingCues.length)delete next.coachingCues;
+  }
+  return setDefense(next,coverage);
 }
 
 export function wrongRouteSide(play: PlayDocV4, route: Route): boolean {
@@ -304,6 +451,7 @@ export function wrongRouteSide(play: PlayDocV4, route: Route): boolean {
 /** A stored path follows its player across the ball. Its old label may no longer fit. */
 export function describeJob(play: PlayDocV4, a: AssignmentV4): string {
   if (a.kind === 'route' && wrongRouteSide(play, a)) return 'Check route direction';
+  if (a.kind === 'route') return fiveStudyNames(play)?.get(a.playerId) ?? describeAssignment(a);
   return describeAssignment(a);
 }
 
@@ -323,7 +471,7 @@ export function describeAssignment(a: AssignmentV4): string {
     case 'run-track':
       return `Run to the ${a.track.side} side, ${a.track.aimingPoint.replace(/-/g, ' ')}`;
     case 'motion':
-      return `${a.motion[0].toUpperCase()}${a.motion.slice(1)} motion`;
+      return a.path && a.timing && !a.timing.inMotionAtSnap ? 'Shift and set' : `${a.motion[0].toUpperCase()}${a.motion.slice(1)} motion`;
     case 'read':
       return `Read ${a.key}: ${a.rule}`;
   }

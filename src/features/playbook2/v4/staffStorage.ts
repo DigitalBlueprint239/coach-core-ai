@@ -9,7 +9,9 @@ const prefix = (account: string | null, teamId: string) =>
   'cc.staff.v2.' + JSON.stringify([account, teamId]) + '.';
 export const bookKey = (account: string | null, teamId: string, jurisdictionId: string) =>
   prefix(account, teamId) + 'book.' + jurisdictionId;
-const defaultKey = (account: string | null, teamId: string) => prefix(account, teamId) + 'default';
+export const lessonLanguageKey = (account: string | null, teamId: string) =>
+  prefix(account, teamId) + 'lesson-language';
+export const defaultKey = (account: string | null, teamId: string) => prefix(account, teamId) + 'default';
 const legacyKey = (teamId: string, jurisdictionId: string) => 'cc.staff.v1.' + JSON.stringify([teamId, jurisdictionId]);
 
 export function subscribeStaff(notify: () => void) {

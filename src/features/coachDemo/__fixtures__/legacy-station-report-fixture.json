@@ -1,0 +1,182 @@
+{
+  "description": "Scout Day 1 fixture for Codex's session adapter. 'legacy' is the single-slot StaffState.report shape stored by draft #141 at 131d06b8. 'expectedFromLegacy' is the additive log produced by fromLegacy(). 'scenario' replays the Round 2 Team and staff flow (WR then QB report, replies in reverse order, then a WR refresh) and 'expectedAfterScenario' is the required end state. Synthetic data only.",
+  "schema": "coach-core/station-reports@1",
+  "baseline": "131d06b8ce0c92ed2d0be78e870c64c653fc6dd3",
+  "context": {
+    "practiceId": "practice-2026-12-15",
+    "at": 0
+  },
+  "legacy": {
+    "staff": {
+      "queue": [],
+      "calls": {
+        "mesh": {
+          "mirror": false,
+          "goal": "Line up without help",
+          "target": 3
+        }
+      },
+      "logs": {
+        "mesh": [
+          "Met"
+        ]
+      },
+      "report": {
+        "group": "WR",
+        "activity": "mesh",
+        "met": 1,
+        "count": 1,
+        "response": "Pair up for a second look"
+      }
+    },
+    "attendanceNote": "Repeat the exchange in walkthrough",
+    "installed": [
+      "mesh"
+    ]
+  },
+  "expectedFromLegacy": {
+    "schema": "coach-core/station-reports@1",
+    "seq": 1,
+    "reports": [
+      {
+        "id": "r1",
+        "practiceId": "practice-2026-12-15",
+        "activity": "mesh",
+        "group": "WR",
+        "author": "legacy-unknown",
+        "note": "Repeat the exchange in walkthrough",
+        "met": 1,
+        "count": 1,
+        "at": 0,
+        "replies": [
+          {
+            "id": "r1-a1",
+            "author": "Head coach",
+            "response": "Pair up for a second look",
+            "at": 0
+          }
+        ]
+      }
+    ]
+  },
+  "scenario": [
+    {
+      "op": "file",
+      "practiceId": "practice-2026-12-15",
+      "activity": "mesh",
+      "group": "WR",
+      "author": "Assistant coach",
+      "note": "Repeat the exchange in walkthrough",
+      "met": 1,
+      "count": 1,
+      "at": 1
+    },
+    {
+      "op": "file",
+      "practiceId": "practice-2026-12-15",
+      "activity": "mesh",
+      "group": "QB",
+      "author": "Assistant coach",
+      "note": "Walk through the first read again",
+      "met": 0,
+      "count": 1,
+      "at": 2
+    },
+    {
+      "op": "reply",
+      "reportId": "r2",
+      "author": "Head coach",
+      "response": "Add a walkthrough before team install",
+      "at": 3
+    },
+    {
+      "op": "reply",
+      "reportId": "r1",
+      "author": "Head coach",
+      "response": "Pair up for a second look",
+      "at": 4
+    },
+    {
+      "op": "file",
+      "practiceId": "practice-2026-12-15",
+      "activity": "mesh",
+      "group": "WR",
+      "author": "Assistant coach",
+      "note": "Repeat the exchange in walkthrough",
+      "met": 1,
+      "count": 2,
+      "at": 5
+    }
+  ],
+  "expectedAfterScenario": {
+    "log": {
+      "schema": "coach-core/station-reports@1",
+      "seq": 3,
+      "reports": [
+        {
+          "id": "r1",
+          "practiceId": "practice-2026-12-15",
+          "activity": "mesh",
+          "group": "WR",
+          "author": "Assistant coach",
+          "note": "Repeat the exchange in walkthrough",
+          "met": 1,
+          "count": 1,
+          "at": 1,
+          "replies": [
+            {
+              "id": "r1-a1",
+              "author": "Head coach",
+              "response": "Pair up for a second look",
+              "at": 4
+            }
+          ]
+        },
+        {
+          "id": "r2",
+          "practiceId": "practice-2026-12-15",
+          "activity": "mesh",
+          "group": "QB",
+          "author": "Assistant coach",
+          "note": "Walk through the first read again",
+          "met": 0,
+          "count": 1,
+          "at": 2,
+          "replies": [
+            {
+              "id": "r2-a1",
+              "author": "Head coach",
+              "response": "Add a walkthrough before team install",
+              "at": 3
+            }
+          ]
+        },
+        {
+          "id": "r3",
+          "practiceId": "practice-2026-12-15",
+          "activity": "mesh",
+          "group": "WR",
+          "author": "Assistant coach",
+          "note": "Repeat the exchange in walkthrough",
+          "met": 1,
+          "count": 2,
+          "at": 5,
+          "supersedes": "r1",
+          "replies": []
+        }
+      ]
+    },
+    "currentReportIds": [
+      "r3",
+      "r2"
+    ],
+    "superseded": [
+      "r1"
+    ],
+    "displayExpectations": [
+      "QB report r2 shows 'Head coach · Add a walkthrough before team install'.",
+      "WR report r3 shows 'Waiting for head coach' with a link to the earlier WR report r1 and its reply 'Pair up for a second look' labelled as a reply to 1 of 1 reps.",
+      "Nothing in the history is deleted by a refresh or by filing a different group."
+    ]
+  }
+}

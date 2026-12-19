@@ -1,0 +1,33 @@
+.draft-editor .draft-custom-route { min-width:0 }
+.draft-editor .draft-custom-route > div {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+}
+.draft-editor .draft-custom-route :is(button,summary,select) { min-height:44px }
+.draft-editor .draft-custom-route button { padding:6px; font-size:14px }
+.draft-editor .draft-custom-route small { line-height:1.45 }
+.draft-editor .draft-route-tree {min-width:0}
+.draft-editor .draft-route-tree summary {min-height:44px}
+.draft-editor .draft-quick button {
+  flex-direction:column;
+  gap:3px;
+  padding-block:6px;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.draft-editor .draft-quick button[aria-pressed=false] svg {color:#075e5e}
+.draft-editor .draft-depths {
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:4px;
+}
+.draft-editor .draft-depths button {min-width:0;padding:4px 1px;font-size:13px}
+.draft-editor .draft-depths button[aria-pressed=true] {
+  color:#064e4d;
+  background:#e7f6f4;
+  border-color:#075e5e;
+  box-shadow:inset 0 -2px #075e5e;
+}
+.draft-editor .draft-reapply {display:grid;gap:6px}
+.draft-editor .draft-reapply p {color:#844000}

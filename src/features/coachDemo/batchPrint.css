@@ -1,0 +1,331 @@
+/* Scoped styles for Batch Wristband Strip & 4-Up PlayGrid printing (Slice 06 / 05b).
+ * Uses CSS Named @page rules ONLY on batch surfaces so single-card OutputCards.tsx
+ * default portrait print orientation is 100% unaffected. */
+.demo-batch-print {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #c5d6dd;
+  border-radius: 10px;
+  background: #f8fbfc;
+  color: #142539;
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.demo-batch-bar label, .demo-batch-bar select {
+  max-width: 100%;
+  min-width: 0;
+}
+.demo-batch-preview {
+  overflow-x: auto;
+}
+.demo-batch-preview .demo-wb-sheet {
+  width: max-content;
+}
+/* Keep print measurements independent of the preview viewport. */
+@media screen {
+  .demo-batch-portal.pb2 {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 7.8in;
+    max-width: none;
+    visibility: hidden;
+    pointer-events: none;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  .demo-batch-portal .demo-wb-surface {
+    border: 1pt dashed #000;
+  }
+}
+.demo-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.demo-batch-alert {
+  padding: 8px 10px;
+  border: 1px solid #b91c1c;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 0.9rem;
+}
+.demo-batch-mixed {
+  padding: 7px 10px;
+  border: 1px solid #b45309;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.88rem;
+}
+.demo-batch-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.demo-batch-order li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #d3e1e4;
+  border-radius: 8px;
+}
+.demo-batch-order-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.demo-batch-order-actions {
+  display: flex;
+  gap: 6px;
+}
+.demo-batch-unsupported {
+  font-size: 0.85rem;
+  color: #4b5d6c;
+  border-top: 1px solid #d3e1e4;
+  padding-top: 8px;
+}
+
+/* Wristband Sheet & Cut-Out Cards (Youth 4.75"×2.75" = 342×198 pt / HS 5.5"×3.5" = 396×252 pt) */
+.demo-wb-sheet {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.demo-wb-surface {
+  border: 1.5px dashed #142539;
+  background: #ffffff;
+  color: #111827;
+  padding: 4pt 5pt;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  break-inside: avoid;
+  max-width: 100%;
+}
+.demo-wb-surface[data-size="hs-5.5x3.5"] {
+  width: 5.5in;
+  height: 3.5in;
+}
+.demo-wb-surface[data-size="youth-4.75x2.75"] {
+  width: 4.75in;
+  height: 2.75in;
+}
+.demo-wb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4pt;
+  font-size: 7.5pt;
+  line-height: 1.1;
+  border-bottom: 0.75pt solid #cbd5e1;
+  padding-bottom: 1.5pt;
+  margin-bottom: 2pt;
+}
+.demo-wb-grid {
+  display: grid;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 1.5pt;
+  min-height: 0;
+}
+.demo-wb-cell {
+  border: 0.75pt solid #334155;
+  padding: 1.25pt 3pt;
+  font-size: 6.8pt;
+  line-height: 1.1;
+  min-height: 0;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.demo-wb-surface[data-size="youth-4.75x2.75"] .demo-wb-head {
+  font-size: 7pt;
+}
+.demo-wb-surface[data-size="youth-4.75x2.75"] .demo-wb-cell {
+  padding: 1pt 2.5pt;
+  font-size: 6.3pt;
+  line-height: 1.06;
+}
+.demo-wb-surface[data-size="hs-5.5x3.5"][data-cells="18"] {
+  padding: 3pt 4pt;
+}
+.demo-wb-surface[data-size="hs-5.5x3.5"][data-cells="18"] .demo-wb-head {
+  font-size: 7.1pt;
+  padding-bottom: 1pt;
+  margin-bottom: 1.5pt;
+}
+.demo-wb-surface[data-size="hs-5.5x3.5"][data-cells="18"] .demo-wb-cell {
+  padding: 0.9pt 2.2pt;
+  font-size: 6.1pt;
+  line-height: 1.04;
+}
+.demo-wb-surface[data-size="hs-5.5x3.5"][data-cells="18"] .demo-wb-meta {
+  font-size: 5.2pt;
+  line-height: 1.03;
+}
+.demo-wb-cell[data-paused="true"] {
+  background: #fef2f2;
+  border-style: dashed;
+  color: #991b1b;
+}
+.demo-wb-slot {
+  font-weight: 700;
+  margin-right: 2.5pt;
+}
+.demo-wb-meta {
+  font-size: 5.9pt;
+  line-height: 1.06;
+  color: #334155;
+}
+.demo-wb-surface[data-size="youth-4.75x2.75"] .demo-wb-meta {
+  font-size: 5.5pt;
+  line-height: 1.04;
+}
+.demo-wb-surface .demo-batch-stamp {
+  font-size: 6.4pt;
+  line-height: 1.08;
+  padding-top: 1.5pt;
+  margin-top: 2pt;
+}
+
+/* 4-Up PlayGrid Surface (US Letter Landscape: 11" × 8.5") */
+.demo-4up-page {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #111827;
+  padding: 8px;
+  box-sizing: border-box;
+  display: grid;
+  gap: 6px;
+}
+.demo-4up-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 3px;
+}
+.demo-4up-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.demo-4up-card {
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px;
+  box-sizing: border-box;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+.demo-4up-card[data-paused="true"] {
+  background: #fef2f2;
+  border-style: dashed;
+  color: #991b1b;
+}
+.demo-4up-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.demo-4up-sub {
+  font-size: 8.8px;
+  color: #334155;
+  line-height: 1.2;
+}
+.demo-4up-diagram,
+.demo-4up-diagram.pb2,
+.demo-batch-portal.pb2 {
+  min-height: 0;
+  background: #ffffff;
+  border-radius: 4px;
+}
+.demo-4up-diagram .pb2-sheet {
+  width: 100%;
+  max-height: 195px;
+  height: auto;
+  display: block;
+}
+.demo-batch-stamp {
+  font-size: 8.2px;
+  color: #475569;
+  border-top: 1px solid #cbd5e1;
+  padding-top: 3px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@page demo-batch-4up {
+  size: letter landscape;
+  margin: 0.35in;
+}
+@page demo-batch-wb {
+  size: letter portrait;
+  margin: 0.35in;
+}
+
+@media print {
+  body.demo-batch-printing > *:not(.demo-batch-portal) {
+    display: none !important;
+  }
+  .demo-batch-portal {
+    display: block !important;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #000000;
+  }
+  .demo-wb-sheet {
+    page: demo-batch-wb;
+    gap: 0.25in;
+  }
+  .demo-wb-surface[data-size="hs-5.5x3.5"] {
+    width: 5.5in;
+    height: 3.5in;
+    border: 1pt dashed #000000;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .demo-wb-surface[data-size="youth-4.75x2.75"] {
+    width: 4.75in;
+    height: 2.75in;
+    border: 1pt dashed #000000;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .demo-4up-page {
+    page: demo-batch-4up;
+    border: none;
+    padding: 0;
+    page-break-after: always;
+    break-after: page;
+  }
+  .demo-4up-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .demo-4up-diagram .pb2-sheet {
+    max-height: 2.05in;
+  }
+}

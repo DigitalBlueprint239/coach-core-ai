@@ -7,12 +7,13 @@ import {plays} from './catalog';
 import {resolveRehearsal} from '../../football-core/zoneRehearsal';
 
 describe('team demo · one practice',()=>{
-  it('only offers a live rehearsal for the existing eight installs, including mirrors',()=>{
+  it('only offers a live rehearsal for the sixteen native installs, including mirrors',()=>{
     const supported=plays.filter(p=>practicePlay(p));
-    expect(supported.map(p=>p.id).sort()).toEqual(['inside-zone@1','smash','curl-flat','slant-flat','mesh','four-verticals','flood','stick'].sort());
+    expect(supported.map(p=>p.id).sort()).toEqual(['inside-zone@1','smash','curl-flat','slant-flat','mesh','four-verticals','flood','stick','concept-dagger','power','counter','counter-trey','iso','scissors','double-post','dragon-over'].sort());
     for(const p of supported){
       const a=practicePlay(p)!,b=practicePlay(p,true)!;
-      expect(a.concept?.id).toBe(p.id);
+      const versions:Record<string,string>={power:'power-o@1',counter:'counter-gf@1','counter-trey':'counter-gt@1',iso:'lead-iso@1'};
+      expect(a.concept?.id).toBe(versions[p.id]??p.id);
       expect(resolveRehearsal(a).duration).toBeGreaterThan(0);
       expect(resolveRehearsal(b).duration).toBeCloseTo(resolveRehearsal(a).duration);
       for(const player of a.players)expect(b.players.find(k=>k.id===player.id)!.at.x).toBeCloseTo(-player.at.x);

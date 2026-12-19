@@ -33,6 +33,19 @@ export function gaitPlan(play: PlayDocV4, fit: boolean, model = resolveRehearsal
   };
   for (const p of play.players) {
     const route = model.routes.find(r => r.playerId === p.id);
+    const move=model.preSnap?.moves.find(m=>m.playerId===p.id);
+    if(move?.timing.inMotionAtSnap){
+      // Plan the feet across the snap instead of planting both at the
+      // handoff between the two clocks. Other players keep their cadence.
+      const start=move.timing.startsAt;
+      const feet=buildFootwork(elapsed=>{
+        const pose=at(start+elapsed);
+        return {at:pose.positions[p.id]??p.at,heading:pose.motion.facing[p.id]??0};
+      },model.duration-start,p.role,engaged.offense.has(p.id),undefined,
+      pass&&p.role==='RB'?(route?'route':'scan'):undefined,true);
+      offense.set(p.id,time=>({...feet(time-start),approach:true}));
+      continue;
+    }
     if(route && model.finish){
       offense.set(p.id,buildFootwork(time=>{
         const pose=at(time);
@@ -57,12 +70,36 @@ export function gaitPlan(play: PlayDocV4, fit: boolean, model = resolveRehearsal
     }, job || model.paths[p.id] || model.perimeter?.jobs[p.id] ? runEnd : 0,
     p.role, engaged.offense.has(p.id), undefined, job, !!model.finish));
   }
+  for (const move of model.preSnap?.moves??[]) {
+    if (move.timing.inMotionAtSnap) continue;
+    const {startsAt,endsAt}=move.timing;
+    const after=offense.get(move.playerId);
+    const player=play.players.find(p=>p.id===move.playerId);
+    if (!after || !player) continue;
+    const shift=buildFootwork(elapsed=>{
+      const pose=at(startsAt+elapsed);
+      return {at:pose.positions[player.id]??player.at,heading:pose.motion.facing[player.id]??0};
+    },endsAt-startsAt,player.role,false,undefined,undefined,true);
+    offense.set(player.id,time=>time<endsAt?{...shift(time-startsAt),approach:true}:after(time));
+  }
+  const trigger=model.preSnap?.reaction?.moverId;
+  const start=model.preSnap?.moves.find(m=>m.playerId===trigger)?.timing.startsAt;
   for (const p of play.defense?.defenders ?? []) {
+    if (start!==undefined && model.defensiveApproach && model.preSnap?.reaction?.ids.includes(p.id)) {
+      // Build one cadence over the check and the fit/drop. A moving
+      // defender should not reset both cleats when the center snaps.
+      const feet=buildFootwork(elapsed=>{
+        const {motion}=at(start+elapsed);
+        return {at:motion.defense[p.id]??p.at,heading:motion.facingDefense[p.id]??Math.PI};
+      },runEnd-start,p.role,engaged.defense.has(p.id),undefined,undefined,true);
+      defense.set(p.id,time=>feet(time-start));
+      continue;
+    }
     defense.set(p.id, buildFootwork(time => {
       const { motion } = at(time);
       return { at: motion.defense[p.id] ?? p.at, heading: motion.facingDefense[p.id] ?? Math.PI };
     }, model.finish || fit || pass ? runEnd : 0, p.role, (!!model.finish || fit || pass) && engaged.defense.has(p.id), undefined,
-    pass && /^(DE-S|DE-W|DT-S|NT)$/.test(p.role) ? 'rush' : undefined, !!model.finish));
+    pass && /^(DE-S|DE-W|DT-S|DT-W|NG-S|NG-W|NT|JACK)$/.test(p.role) ? 'rush' : undefined, !!model.finish));
   }
   table = undefined;
   return { play, fit, model, offense, defense, at };

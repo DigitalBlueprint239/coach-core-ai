@@ -1,4 +1,5 @@
-import {validPolicies, validPolicy, type FilmKind, type StaffInstallPolicy} from './filmInstall';
+import {families, validPolicies, validPolicy, type FilmKind, type StaffInstallPolicy} from './filmInstall';
+import type { TechniqueStyle } from './dlTechniques';
 import type { GateFinding } from './gateTypes';
 import { JURISDICTIONS, type JurisdictionId } from './jurisdiction';
 import { isStaffVariation, reviewedNode, RULE_NODES, type FootballRuleNode } from './ruleNode';
@@ -51,6 +52,26 @@ function revise(rb: StaffRulebook, afterVersion = rb.version): StaffRulebook {
   const version = afterVersion + 1;
   if (!Number.isSafeInteger(version) || version >= Number.MAX_SAFE_INTEGER) throw new Error('The rulebook version cannot be advanced.');
   return { ...rb, version, id: 'staff-' + rb.teamId + '@' + version };
+}
+
+// Store the actual vocabulary in the existing season dictionary. This setting
+// never changes defender coordinates, gap responsibilities or the V4 read.
+export function techniqueStyle(rb: StaffRulebook, season: string): TechniqueStyle {
+  const labels = Object.hasOwn(rb.seasons, season) ? rb.seasons[season].dlTechniqueLabels : undefined;
+  return labels?.['te-inside'] === '6i' && labels['te-outside'] === '7' ? 'sequential' : 'classic';
+}
+
+export function setTechniqueStyle(rb: StaffRulebook, season: string, style: TechniqueStyle): StaffRulebook {
+  if (!key(season) || (style !== 'classic' && style !== 'sequential')) {
+    throw new Error('Select a season and a defensive line numbering system.');
+  }
+  if (techniqueStyle(rb, season) === style) return rb;
+  const year = Object.hasOwn(rb.seasons, season) ? rb.seasons[season] : emptySeason();
+  const codes = style === 'classic' ? ['7','6','9'] : ['6i','6','7'];
+  const next = { ...year, dlTechniqueLabels: {
+    ...year.dlTechniqueLabels, 'te-inside': codes[0], 'te-head': codes[1], 'te-outside': codes[2],
+  }};
+  return revise({ ...rb, seasons: { ...rb.seasons, [season]: next } });
 }
 
 // A word can be reused on another side or in another season, never for two
@@ -236,7 +257,17 @@ export function restoreStaffRulebook(current: StaffRulebook, json: string): Staf
 }
 
 export function setFilmPolicy(rb: StaffRulebook, kind: FilmKind, policy?: StaffInstallPolicy) {
-  if (policy && !validPolicy(policy,kind)) throw new Error('This policy does not match the play family.');
+  if (!Object.hasOwn(families,kind) || (policy !== undefined && !validPolicy(policy,kind))) {
+    throw new Error('This policy does not match the play family.');
+  }
+  const prior = rb.filmPolicies?.[kind];
+  if (!policy && !prior) return rb;
+  // Answers may arrive in any order. A change to either language is a real edit.
+  if (policy && prior && Object.entries(policy.install_options).every(([id, option]) => {
+    const saved = prior.install_options[id];
+    return saved?.selected === option.selected && saved.custom_cue_en === option.custom_cue_en &&
+      saved.custom_cue_es === option.custom_cue_es;
+  })) return rb;
   const filmPolicies = {...rb.filmPolicies};
   if (policy) filmPolicies[kind] = structuredClone(policy);
   else delete filmPolicies[kind];

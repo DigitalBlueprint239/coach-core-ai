@@ -1,0 +1,14 @@
+.draft-editor details.draft-protection {min-width:0;gap:8px;border-block:1px solid #d3e2eb}
+.draft-editor details.draft-protection[open] {padding-bottom:12px}
+.draft-editor .draft-protection summary {min-height:44px;overflow-wrap:anywhere}
+.draft-editor .draft-slides {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.draft-editor .draft-slides button {padding:7px 4px;font-size:14px;overflow-wrap:anywhere}
+.draft-editor .draft-slides [aria-pressed=true],
+.draft-editor .draft-slides [aria-pressed=true]:hover:not(:disabled) {color:white;background:#075e5e;border-color:#075e5e}
+.draft-editor .draft-protection p {margin-block:6px;overflow-wrap:anywhere}
+.draft-editor .draft-protection table {width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;color:#142b40}
+.draft-editor .draft-protection :is(th,td) {text-align:left;padding:4px;overflow-wrap:anywhere;border-bottom:1px solid #deeaef}
+.draft-editor .draft-protection th:first-child {width:28%}
+.draft-editor .draft-protection thead {background:#edf4f8}
+.draft-editor .draft-protection td strong {color:#075e5e;font-weight:750;text-decoration:underline;text-underline-offset:2px}
+.draft-editor p.draft-protection-alert {color:#753900;background:#fff3df;padding:7px;border-radius:6px}

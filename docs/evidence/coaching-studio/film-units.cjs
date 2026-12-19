@@ -120,6 +120,18 @@ const faults = [];
     await three('power','Bend outside','D-DE-R');
 
     await unit('punt-coverage');
+    const competition = dialog.getByLabel('Punt example competition');
+    const rushOption = dialog.locator('option[value=live_rush_and_block]');
+    await click(/^Competition format/,dialog.locator('aside'));
+    assert.equal(await competition.inputValue(),'eleven-player@1');
+    assert(await rushOption.isDisabled());
+    for (const profile of ['pw-8u@2026','pw-9u@2026']) {
+      await competition.selectOption(profile);
+      await click(/^Competition format/,dialog.locator('aside'));
+      assert(await rushOption.isDisabled());
+    }
+    await competition.selectOption('nfhs-11@2026');
+    await unit('punt-coverage');
     await call('Competition format','live_rush_and_block');
     await click('Kick');
     const delay=await frame();

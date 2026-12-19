@@ -1,0 +1,13 @@
+.hub>main>header .hub-lesson-language {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  column-gap:12px;
+  max-width:100%;
+  color:var(--ink);
+}
+.hub-lesson-language label {font-size:14px;font-weight:700}
+.hub-lesson-language small {font-size:13px;line-height:1.3}
+.hub-lesson-language [role=status] {grid-column:1/-1;max-width:30ch;margin-top:6px}
+.hub>main>header .hub-lesson-language select {min-height:44px;font-size:16px;padding-inline:10px 6px}
+@media print { .hub>main>header .hub-lesson-language {display:none} }

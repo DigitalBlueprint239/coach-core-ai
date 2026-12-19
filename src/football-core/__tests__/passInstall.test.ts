@@ -11,6 +11,7 @@ const trips = () => plays('trips-right');
 const options = [
   ['smash', 'doubles', ['hitch', 'corner', 'corner', 'hitch']],
   ['curl-flat', 'doubles', ['curl', 'flat', 'flat', 'curl']],
+  ['concept-dagger', 'doubles', ['go', 'drag', 'seam', 'dig']],
   ['four-verticals', 'doubles', ['go', 'seam', 'seam', 'go']],
   ['mesh', 'doubles', ['go', 'drag', 'drag', 'corner']],
   ['slant-flat', 'doubles', ['slant', 'flat', 'flat', 'slant']],

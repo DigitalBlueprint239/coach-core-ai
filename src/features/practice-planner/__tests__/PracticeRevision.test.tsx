@@ -115,7 +115,9 @@ describe('Practice links to saved revisions', () => {
     planner.unmount();
     render(<PracticePlanner />);
     await click('Open saved plan Practice: Inside Zone');
-    const card = await screen.findByRole('region', { name: 'Pinned play revision 3' });
+    // The first open also loads the real, lazy PinnedPlay module and its diagram.
+    // Allow a cold module transform on concurrent CI workers. Keep all revision and I/O assertions.
+    const card = await screen.findByRole('region', { name: 'Pinned play revision 3' }, { timeout: 10000 });
     expect(card).toHaveTextContent('Original teaching point');
     expect(card).toHaveTextContent('Block: combo');
     expect(within(card).queryAllByRole('button')).toHaveLength(0);

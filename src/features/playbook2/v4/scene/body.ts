@@ -60,7 +60,7 @@ export const hipsFacing = (role: string, facing: number, exchange: boolean, drop
 function trunk(frame: BodyFrame) {
   const { at, facing, role, attack, feet, time, ball, contacts, fit, cue }=frame;
   const local = (p: Yards, h: number) => V(p.x - at.x,h,at.y - p.y).applyAxisAngle(yAxis, facing);
-  const line = /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|NT)$/.test(role);
+  const line = /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|DT-W|NG-S|NG-W|NT)$/.test(role);
   const { swing, effort, bank, outside, moving } = feet;
   const drop = feet.pass === 'drop';
   const scan = feet.pass === 'scan';
@@ -68,7 +68,7 @@ function trunk(frame: BodyFrame) {
   const qb = !!ball && attack && role === 'QB';
   const rb = !!ball && attack && role === 'RB' && !feet.pass && !cue?.pass;
   const center = !!ball && attack && role === 'C';
-  const backer = !attack && /^(MIKE|WILL|SAM)$/.test(role);
+  const backer = !attack && /^(MIKE|WILL|SAM|JACK)$/.test(role);
   const edge = /^(LT|RT|DE-S|DE-W)$/.test(role);
   const hike = center ? 1 - smooth(time, .015, .15) : 0;
   const catchBall = qb ? smooth(time, .025, .21) * (drop ? 1 : 1 - smooth(time, .80, .995)) : 0;
@@ -79,7 +79,9 @@ function trunk(frame: BodyFrame) {
   const loaded = line && moving && (!set || center) ? 1 - smooth(time, attack ? 0 : .031, edge ? .158 : .19) : 0;
   const downHand = role === 'C' ? 1 : edge ? -outside : outside;
   const ready = qb ? drop ? 1 : 1 - smooth(time, .775, 1.03) : 0;
-  const launch = !line && role !== 'QB' && attack && !scan ? moving ? 1 - smooth(time, 0, .32) : 1 : 0;
+  // A receiver already in stride needs free arms, not a frozen split stance.
+  const stanceWeight = feet.approach ? 1 - effort : 1;
+  const launch = !line && role !== 'QB' && attack && !scan ? moving ? stanceWeight * (1 - smooth(time, 0, .32)) : 1 : 0;
   // Absorb pressure at first contact, then extend through the hips. A
   // small counter-rotation keeps both shoulders engaged over a fixed base.
   const brace = close * (1 - smooth(time, .55, .835));

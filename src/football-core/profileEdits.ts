@@ -69,7 +69,7 @@ export function setMotionTiming(play: PlayDocV4, playerId: PlayerId, timing?: Mo
   if (timing !== undefined && !validMotionTiming(timing)) return play;
   const motions = play.assignments.filter(a => a.kind === 'motion' && a.playerId === playerId);
   const motion = motions[0];
-  if (motions.length !== 1 || motion.kind !== 'motion') return play;
+  if (motions.length !== 1 || motion.kind !== 'motion' || (motion.path && timing && timing.startsAt < -30)) return play;
   const before = motion.timing;
   if (before?.startsAt === timing?.startsAt && before?.endsAt === timing?.endsAt &&
       before?.inMotionAtSnap === timing?.inMotionAtSnap && before?.forwardAtSnap === timing?.forwardAtSnap) return play;
@@ -81,6 +81,7 @@ export function setMotionTiming(play: PlayDocV4, playerId: PlayerId, timing?: Mo
     ...(timing.forwardAtSnap !== undefined && { forwardAtSnap: timing.forwardAtSnap }),
   };
   const next = reviewChanges(play);
+  if (!timing && next.reaction?.moverId===playerId) delete next.reaction;
   delete next.install;
   if (next.installPolicy?.kind==='slant-flat') delete next.installPolicy;
   next.assignments = play.assignments.map(a => a === motion ? changed : a);

@@ -97,6 +97,7 @@ export function playerName(role: OffenseRole, label: string, at: Yards, onLine: 
 
 /** Short defensive labels in the coaching convention (E, T, N, S, M, W, C, SS, FS). */
 const DEFENDER_SHORT: Record<DefenderRole, string> = {
+  NICKEL:'Ni', JACK:'J', 'DT-W':'T', 'NG-S':'N', 'NG-W':'N',
   'DE-S': 'E', 'DT-S': 'T', NT: 'N', 'DE-W': 'E', SAM: 'S', MIKE: 'M', WILL: 'W', 'CB-S': 'C', 'CB-W': 'C', SS: 'SS', FS: 'FS',
 };
 export const defenderShort = (role: DefenderRole) => DEFENDER_SHORT[role];

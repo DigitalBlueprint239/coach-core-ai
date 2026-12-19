@@ -31,7 +31,7 @@ export type RunTrack = {
   /** The side the play is run to, relative to the formation's strength. */
   side: 'strong' | 'weak';
   /** How the runner reads or presses the hole. */
-  read?: 'press-and-cut' | 'follow-puller' | 'downhill';
+  read?: 'press-and-cut' | 'follow-puller' | 'follow-fullback' | 'downhill';
 };
 
 export type BallAction =

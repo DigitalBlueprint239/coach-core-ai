@@ -1,8 +1,9 @@
-// Staff conventions for a four-down Over look. Rushers are projected straight
-// from their stored alignments. A stunt, twist or a delayed insert needs staff review.
+// Staff examples. Straight rush by default, explicit exchanges for named packages.
 // Man, slide and combination principles: Richard Johnson with Louie Addazio,
 // https://www.washingtonpost.com/sports/2020/10/16/understanding-pass-blocking-schemes-football/
+import {protectionExchange,twistPairs} from './rushExchange';
 import { LINE_SLOTS, isLineSlot, type ProtectionRule } from './model';
+import {frontRushRoles,isPassRusher,passCountCue,passFrontIssue} from './passFront';
 import { jobOf, setProtect } from './playEditsV4';
 import type { DefenderV4, PlayDocV4, PlayPlayerV4 } from './playDocumentV4';
 
@@ -62,7 +63,27 @@ function inspectFront(play: PlayDocV4, call: ProtectionCall): string | undefined
   const look = play.defense;
   if (!look) return 'Add a defensive look to set the protection.';
   const all = look.defenders;
-  if (look.frontId !== '43-over' || all.length !== 11 || new Set(all.map(d => d.role)).size !== 11 ||
+  const issue=passFrontIssue(play);
+  if(issue)return issue;
+  if(play.concept?.id==='dragon-over'&&isFive(call))
+    return 'Keep the RB in six-man protection on Dragon Over. Use a half slide or full slide.';
+  if(look.packageId&&(isFive(call)||call.pointId!==undefined))
+    return 'Use six-man half slide or full slide for this staff package.';
+  if(look.frontId!=='43-over'){
+    if(isFive(call)||call.pointId!==undefined)return 'Choose six-man half slide or full slide for this front.';
+    // The example fits conventional splits only. Do not count an edge as an
+    // interior rusher after a coach moves a tackle across him.
+    const [lt,lg,,rg,rt]=line.map(p=>p.at.x);
+    const rush=all.filter(d=>isPassRusher(look,d));
+    const edge=rush.filter(d=>d.role.startsWith('DE'));
+    if(rush.length!==frontRushRoles(look.frontId).length+(look.pressureIds?.length??0)||
+      !edge.some(d=>d.at.x<lt)||!edge.some(d=>d.at.x>rt)||
+      rush.some(d=>d.role.startsWith('DT')&&!(d.at.x>lt&&d.at.x<lg||d.at.x>rg&&d.at.x<rt))||
+      rush.some(d=>(d.role==='NT'||d.role.startsWith('NG'))&&!(d.at.x>lg&&d.at.x<rg)))
+      return 'Check the line splits against the rush before installing this protection.';
+  }
+  if(look.frontId!=='43-over')return;
+  if (all.length !== 11 || new Set(all.map(d => d.role)).size !== 11 ||
     new Set(all.map(d => d.id)).size !== 11)
     return 'Check all eleven defenders against the 4–3 Over look.';
   const front = frontRoles.map(role => all.find(d => d.role === role)!);
@@ -89,7 +110,7 @@ function jobsProblem(play: PlayDocV4, call: ProtectionCall, installing: boolean)
     const rule = ruleFor(call, p.role);
     const rbOut = p.role === 'RB' && isFive(call);
     if (!rule && !rbOut) continue;
-    const assigned = play.assignments.filter(a => a.playerId === p.id);
+    const assigned = play.assignments.filter(a => a.playerId === p.id && !(a.kind === 'motion' && a.path && p.role === 'RB'));
     if (rbOut && !assigned.some(a => a.kind === 'protect' || a.kind === 'block')) continue;
     const saved = jobOf(play, p.id);
     if (installing && !assigned.length) continue;
@@ -154,7 +175,7 @@ export function protectionReview(play: PlayDocV4): ProtectionReview | undefined 
   const { side } = call;
   const away = other(side);
   const defense = play.defense!;
-  const front = defense.defenders.filter(d => frontRoles.includes(d.role)).sort(ordered);
+  const front = defense.defenders.filter(d => frontRushRoles(defense.frontId).includes(d.role)).sort(ordered);
   const extras = defense.defenders.filter(d => defense.pressureIds?.includes(d.id))
     .sort((a, b) => Math.abs(a.at.x) - Math.abs(b.at.x) || backers.indexOf(a.role) - backers.indexOf(b.role));
   const rush = [...front, ...extras];
@@ -166,7 +187,35 @@ export function protectionReview(play: PlayDocV4): ProtectionReview | undefined 
   };
 
   let title;
-  if (isFive(call)) {
+  if(defense.frontId==='34-base'||defense.frontId==='youth-53'||defense.frontId==='goal-line-62'){
+    // Work from the man side toward the slide so the same count survives a
+    // mirror. The head-up nose belongs to C. The 6–2 has two A-gap rushers.
+    const half=call.kind==='half-slide',sign=side==='right'?1:-1;
+    const [backT,backG,center,slideG,slideT]=sign===1?line:[...line].reverse();
+    const orderedFront=sign===1?front:[...front].reverse();
+    const manSide=orderedFront.filter(d=>d.at.x*sign<0);
+    const slideSide=orderedFront.filter(d=>d.at.x*sign>0).reverse();
+    const zero=front.find(d=>d.at.x===0);
+    // In the odd front the weak OLB is outside the end. With the half slide
+    // going away from JACK the back takes him and the tackle sets the end.
+    const backTarget=!half||manSide[0]?.role==='JACK'?manSide.shift():
+      manSide.length===3?manSide.pop():undefined;
+    const set=(player:PlayPlayerV4,rusher:DefenderV4|undefined,man=false)=>{
+      if(!rusher)assign(player,'Inside help','Check the inside gap. Help the adjacent blocker if it stays clear.');
+      else assign(player,man?'Man':'Slide '+side,man?'Stay on the assigned rusher.':
+        'Set to the assigned threat. Pass off movement with the adjacent blocker.',rusher);
+    };
+    set(backT,manSide[0],half);
+    set(backG,manSide[1],half);
+    set(center,zero??slideSide[2]);
+    set(slideG,slideSide[1]);
+    set(slideT,slideSide[0]);
+    if(backTarget)assign(rb,'Pick up '+away,backTarget.role.startsWith('NG')?
+      'Step into the open A gap opposite the slide. Meet the inside rush.':
+      'Get to the edge opposite the slide. Meet the outside rush.',backTarget);
+    else assign(rb,'Scan '+away,'Check inside out. Stay in protection and help the edge if nobody adds.');
+    title=(half?'Half slide ':'Full slide ')+side+' · 6';
+  } else if (isFive(call)) {
     const point = defense.defenders.find(d => d.id === call.pointId)!;
     title = 'Big on big · 5 · Point ' + point.role;
     const count = [...front, point].sort(ordered);
@@ -195,10 +244,25 @@ export function protectionReview(play: PlayDocV4): ProtectionReview | undefined 
       const gap = side === 'right' ? 0 : 5;
       assign(rb, gaps[gap] + ' gap', 'Take the edge opposite the slide. Confirm the matchup with the end.', inGap(gap));
     }
-    if (rb.at.x && sideOf(rb.at.x) !== away) warnings.push('RB must cross the formation. Check the path and timing.');
+  }
+  if(defense.packageId)protectionExchange(play,jobs);
+  if (!isFive(call) && rb.at.x) {
+    // Track the original lane on a twist. An odd-front nose can start
+    // head-up, then cross to the edge for the back to pick up.
+    const final=defense.packageId?rush.find(d=>d.id===jobs[rb.id]?.targetId):undefined;
+    const game=twistPairs(play).find(g=>g.first===final||g.loop===final);
+    const mark=game?(game.first===final?game.loop:game.first):final;
+    const pickup=mark?(mark.at.x?sideOf(mark.at.x):play.formation.strength):away;
+    if (sideOf(rb.at.x) !== pickup) warnings.push('RB must cross the formation. Check the path and timing.');
   }
   const picked = new Set(Object.values(jobs).map(job => job.targetId));
   const free = rush.filter(d => !picked.has(d.id));
+  if(defense.frontId&&(defense.packageId||defense.frontId!=='43-over')){
+    const count=Object.values(jobs).filter(job=>job.targetId).length;
+    if(free.length||count!==rush.length)return {valid:false,title:'Protection needs review',jobs:{},
+      warnings:['Confirm one blocker for each rusher.'],freeIds:free.map(d=>d.id)};
+    title+=' · '+passCountCue(defense.frontId,extras.length);
+  }
   if (free.length) warnings.unshift('Unaccounted for · ' + free.map(d => d.role).join(', ') + '. Check the hot answer or change protection.');
   return { valid: true, title, jobs, warnings, freeIds: free.map(d => d.id) };
 }

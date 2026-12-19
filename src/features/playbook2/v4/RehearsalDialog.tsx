@@ -5,11 +5,12 @@ import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo
 import {
   ArrowLeftRight, Box, ChevronLeft, ChevronRight, Eye, EyeOff, Focus, Maximize, Minimize,
   StepBack, StepForward, Pause, Play, Repeat2, RotateCcw, Target, X,
-  PenLine, Map, Scan, Aperture, ArrowUpRight, Film, Square, LocateFixed, Layers, Shirt, Video, Download,
+  PenLine, Map as MapIcon, Scan, Aperture, ArrowUpRight, Film, Square, LocateFixed, Layers, Shirt, Video, Download,
 } from 'lucide-react';
 import type { PlayDocV4 } from '../../../football-core';
 import { inspectPlayV4 } from '../../../football-core/checksV4';
 import { hotAnswer, pressureLook } from '../../../football-core/pressure';
+import { isFiveStudy } from '../../../football-core/fiveStudy';
 import { resolveLivePlay } from '../../../football-core/livePlay';
 import { breakdown, cameraNames, cutTime, isolate, type Cut, type Isolation } from './studio';
 import { useWhistle } from './useWhistle';
@@ -23,18 +24,42 @@ import type { SwingWindow } from './scene/plants';
 import { compareRevisions } from '../../../football-core/rehearsalChanges';
 import { RehearsalField } from './RehearsalField';
 import { FilmReference } from './FilmReference';
-import {resolveRehearsal} from '../../../football-core/zoneRehearsal';
+import {defensiveLook} from './defensiveLook';
+import {frontName} from '../../../football-core/defense';
+import {checks,readPrompt} from './scene/fiveGaze';
 import {StudyPanel} from './StudyPanel';
-import {coverName,scenarios,type Pause as TeachingPause} from './executionStudy';
+import {dlTechniques} from '../../../football-core/dlTechniques';
+import {FrontStrip,useTechniqueStyle} from './TechniquePanel';
+import {shortTechniqueCode} from './techniqueLabels';
+import {coverName,isCalledRun,scenarios,teachingModel,type Pause as TeachingPause} from './executionStudy';
 import './rehearsal.css';
 import './studyPanel.css';
+import './prepareLesson.css';
+import './rehearsalTechniques.css';
 import { installedBlockingNodeId, installedQuestionNodeId } from '../../../football-core/installCheck';
 import { AnswerCheck } from './AnswerCheck';
 import { useInstall } from './useInstall';
 import { InstallNotice } from './InstallNotice';
 
 const PairStudio = lazy(() => import('./PairStudio'));
-const FieldScene = lazy(() => import('./scene/FieldScene'));
+// The field already has a loading indicator and a first-frame callback.
+// Mount as soon as the module arrives, without a second Suspense reveal delay.
+function useFieldScene(three: boolean, onFailure: () => void) {
+  // Keep the loaded component for this rehearsal when switching to 2D.
+  // No WebGL context or renderer survives the switch.
+  const [Scene, setScene] = useState<typeof import('./scene/FieldScene').default>();
+  useEffect(() => {
+    if (!three || Scene) return;
+    let active = true;
+    import('./scene/FieldScene').then(
+      module => { if (active) setScene(() => module.default); },
+      () => { if (active) onFailure(); },
+    );
+    return () => { active = false; };
+  }, [three, Scene, onFailure]);
+  return Scene;
+}
+
 type Props = {
   play: PlayDocV4;
   context: string;
@@ -64,6 +89,8 @@ const beforeSnap = { t: -1, label: 'Pre-snap', detail: 'Check the alignment and 
 const findFocus = (play: PlayDocV4) => play.players.find(p => p.role === 'RB' && play.concept?.family === 'run')?.id ??
   play.assignments[0]?.playerId ?? play.players[0]?.id ?? '';
 
+import {staffDrawing} from '../../../football-core/staffDrawing';
+
 export function RehearsalDialog({ play: original, newer: revision, staffControls = true, context, initialPlayer, initialTime, menuLabel, cinema = false, initialCamera, initialFit = false, simple = false, resume, pinError, onPin, read, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [pairs,setPairs]=useState(false);
@@ -76,13 +103,23 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const install = later && revision ? latest : pinned;
   const play = install.projected;
   const paused = install.paused('3d');
+  const techniqueStyle = useTechniqueStyle(play);
+  const [showTechniques,setShowTechniques] = useState(false);
+  // Only the host for a working coach session grants onPin. Team installs
+  // can be inspected even when the host disables editing the Staff Rulebook.
+  const front = useMemo(()=>simple && onPin && !paused && !newer
+    ? dlTechniques(play,techniqueStyle).map(t=>({
+      ...t, name:labelFor(t.role,install.staff,install.jurisdiction.season,'defense'),
+    })) : [],[simple,onPin,paused,newer,play,techniqueStyle,install.staff,install.jurisdiction.season]);
   const readId = useMemo(() => installedQuestionNodeId(source, install.staff), [source, install.staff]);
   const blockId = useMemo(() => installedBlockingNodeId(source, install.staff), [source, install.staff]);
 
   const { qb, zone, protection } = useMemo(() => inspectPlayV4(play), [play]);
   const answer = hotAnswer(play,qb);
   const [teaching,teach]=useState(!!resume?.teaching);
-  const [panel,setPanel]=useState<'inspect'|'compare'|undefined>(resume?.defenderId?'inspect':undefined);
+  const [panel,setPanel]=useState<'inspect'|'compare'|'lesson'|undefined>(resume?.defenderId?'inspect':undefined);
+  const [lessonJump,jumpToLesson]=React.useReducer((n:number)=>n+1,0);
+  const inspecting=panel==='inspect'||panel==='lesson';
   const [variantId,chooseVariant]=useState('cover-2');
   const [defense,pickDefense]=useState(resume?.defenderId??'');
   const [tactical,setTactical]=useState(!!resume?.tactical);
@@ -90,13 +127,26 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const [lift,setLift]=useState(simple&&initialTime!==undefined&&!resume);
   const [backAngle,remember]=useState<Camera>();
   const live = useMemo(()=>resolveLivePlay(pin),[pin]);
-  const versions = useMemo(() => [teaching?resolveRehearsal(pin):live, newer && resolveLivePlay(newer)] as const, [pin, newer,live,teaching]);
+  const versions = useMemo(() => [teaching?teachingModel(pin,live):live, newer && resolveLivePlay(newer)] as const, [pin, newer,live,teaching]);
   const comparing=panel==='compare';
-  const variants=useMemo(()=>comparing&&!paused&&live.finish?scenarios(pin,pinned.staff):[],[comparing,paused,pin,live,pinned.staff]);
+  const variants=useMemo(()=>comparing&&!paused&&live.finish?scenarios(pin,pinned.staff,true):[],[comparing,paused,pin,live,pinned.staff]);
   const variant=variants.find(v=>v.id===variantId)??variants[0];
   const model = later && versions[1] ? versions[1] : versions[0];
   const outcome=model.finish;
-  const canCheck = !!readId && read?.nodeId === readId && !later && !install.paused('player-check')&&!model.pass?.heldReason;
+  const steps=checks(model);
+  const exploring=!!outcome||!!steps;
+  const pressureStudy=isFiveStudy(play)&&!!(play.hot||play.defense?.pressureIds?.length);
+  // Teach shows assignment tracks only. Changing views cannot bypass the
+  // original rehearsal's staff-only guard on a pressure or no-throw rep.
+  const custom=staffDrawing(play);
+  const fiveStaffOnly=custom||pressureStudy||(isFiveStudy(play)&&(!live.finish||install.paused('player-check')));
+  const run=isCalledRun(model);
+  const handoff=run?model.events.find(e=>e.label==='Handoff')?.t:undefined;
+  const {preSnap}=model;
+  const response=preSnap?.reaction?.status==='ready'?preSnap.reaction:undefined;
+  const earliest=preSnap?.start??-1;
+  const replayStart=preSnap?.start??0;
+  const canCheck = !fiveStaffOnly && !!readId && read?.nodeId === readId && !later && !install.paused('player-check')&&!model.pass?.heldReason;
   const readQuestion=play.installPolicy?.kind==='inside-zone'?'As the back crosses toward the '+zoneLandmark(play)+', what is your job at the mesh?':read?.question;
   const readAnswer=play.installPolicy?.kind==='slant-flat'&&outcome?outcome.reason:read?.answer;
   const diff = useMemo(() => newer ? compareRevisions(pin, newer) : null, [pin, newer]);
@@ -117,7 +167,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const [clean, setClean] = useState(resume?.clean??(cinema && initialCamera !== 'feet' && !outcome && !simple));
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [wide, setWide] = useState(resume?.wide??(!!outcome || !model.zone || !!newer));
+  const [wide, setWide] = useState(resume?.wide??(!!preSnap || !!outcome || !model.zone || !!newer));
   const [plants,setPlants]=useState<number[]>([]);
   const [swing,setSwing]=useState<SwingWindow>();
   const indexFeet=useCallback((times:number[],window?:SwingWindow)=>{
@@ -130,15 +180,33 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
   const minimal = simple && present;
   // Rotate the component key on each reset, including a second pause at the same time.
   const [attempt, setReveal] = React.useReducer((n: number, _reset: false) => n + 1, 0);
-  const [speed, setSpeed] = useState(simple ? .5 : cinema ? .25 : model.zone ? .5 : 1);
+  const [speed, setSpeed] = useState(simple ? .5 : cinema ? .25 : run ? .5 : 1);
   const {signal,enabled:sound,toggle:toggleSound,unavailable:noAudio}=useWhistle();
   const [loop, setLoop] = useState(false);
-  const [time, setTime] = useState(() => Math.max(-1, Math.min(model.duration, resume?.time ?? initialTime ?? 0)));
+  const [time, setTime] = useState(() => Math.max(earliest, Math.min(model.duration, resume?.time ?? initialTime ?? replayStart)));
   const [playing, setPlaying] = useState(false);
   const [quiz, setQuiz] = useState<{ active: boolean; answer?: string }>({ active: false });
   const progress = useRef(time);
+  const [restartClock,restart] = React.useReducer((count:number)=>count+1,0);
   const events = useMemo(() => {
-    const checkpoints = [beforeSnap,...model.events];
+    const checkpoints = [{...beforeSnap,t:earliest},...model.events];
+    if (preSnap) {
+      // Players shifting together share a single checkpoint on the scrubber.
+      const marks = new Map<number,string[]>();
+      const mark = (at:number,label:string) => marks.set(at,[...(marks.get(at)??[]),label]);
+      for (const move of preSnap.moves) {
+        const role=play.players.find(p=>p.id===move.playerId)?.role??'Player';
+        mark(move.timing.startsAt,role+' '+move.kind);
+        if (move.timing.endsAt<0) mark(move.timing.endsAt,role+' set');
+      }
+      for (const [t,labels] of marks) {
+        const label=labels.join(' + ');
+        const detail=label+' · '+Math.abs(t).toFixed(2)+' seconds before the snap.';
+        if (t===earliest) checkpoints[0]={t,label,detail};
+        else checkpoints.push({t,label,detail});
+      }
+      checkpoints.sort((a,b)=>a.t-b.t);
+    }
     const assist=model.finish?.assist;
     if(assist){
       const support=play.defense?.defenders.find(d=>d.id===assist.defenderId);
@@ -146,15 +214,18 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
       checkpoints.sort((a,b)=>a.t-b.t);
     }
     const track = !model.zone && model.routes.find(t => t.playerId === selected);
-    if (!model.finish && track && !checkpoints.some(c => Math.abs(c.t-track.endsAt)<1e-6)) {
+    if (!model.finish && !model.pass?.staffNoThrow && track && track.endsAt<=model.duration && !checkpoints.some(c => Math.abs(c.t-track.endsAt)<1e-6)) {
       const role = play.players.find(p=>p.id===selected)?.role ?? 'Player';
       checkpoints.push({t:track.endsAt, label:role+' finish',
         detail:role+' reaches the end of the stored route. Compare the spacing with the other receivers.'});
       checkpoints.sort((a,b)=>a.t-b.t);
     }
     return checkpoints;
-  }, [model,play,selected]);
+  }, [model,play,selected,preSnap,earliest]);
   const duration = paused ? 0 : outcome ? Math.max(outcome.whistle,variant?.model.duration??0) : Math.max(versions[0].duration, versions[1]?.duration ?? 0);
+  // A saved shift may be the only movement on a formation. Let coaches
+  // rehearse that approach up to the snap even without a post-snap route.
+  const playable = !paused && duration > replayStart;
   const currentIndex = events.reduce((n, event, i) => time >= event.t ? i : n, 0);
   const event = events[currentIndex];
   const frame = useMemo(() => model.sample(time), [time, model]);
@@ -171,7 +242,11 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     [studyingLine,three,quiz.active,play,model,fit,selected]);
   const carrier = play.players.find(p => p.id === frame.carrier);
   const job = zone?.openJobs[selected] ?? model.jobs[selected];
-  const blockers = play.players.filter(p => model.jobs[p.id]?.target);
+  // Gap jobs also name offensive partners. Only defender assignments can
+  // be answered on the blocker quiz or framed by the line close-up.
+  const blocksDefender=(id:string)=>!!play.defense?.defenders.some(d=>d.role===model.jobs[id]?.target);
+  const blockers = play.players.filter(p => blocksDefender(p.id));
+  const focusedBlock=blocksDefender(selected);
   const shots = useMemo(() => paused ? [] : breakdown(play,model,selected),[paused,play,model,selected]);
   const subset = useMemo(() => isolate(play,model,selected,isolation),[play,model,selected,isolation]);
   const activeShot = reel?.shots[reel.index];
@@ -253,14 +328,14 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
       }
       const next = from + speed * (now - start) / 1000;
       if (next >= duration && !loop) { if(outcome)signal(); setCursor(duration); setPlaying(false); return; }
-      setCursor(next >= duration ? next % duration : next);
+      setCursor(next >= duration ? replayStart + (next-replayStart) % (duration-replayStart) : next);
       raf = requestAnimationFrame(tick);
     };
     const pause = () => { if (document.hidden) setPlaying(false); };
     document.addEventListener('visibilitychange', pause);
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', pause); };
-  }, [paused, playing, speed, loop, duration, reel, ready, finish, outcome, signal]);
+  }, [paused, playing, speed, loop, duration, reel, ready, finish, outcome, signal, replayStart, restartClock]);
   useEffect(() => {
     if (paused) {
       setPlaying(false); setReel(undefined); setThree(false); setReady(false);
@@ -269,12 +344,13 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     if (!blockId) setQuiz({ active:false });
   }, [paused, blockId]);
   const togglePlay = () => {
-    if (!duration || ask || (three && !ready)) return;
+    if (!playable || ask || (three && !ready)) return;
     if (reel) { setPlaying(false); setReel(undefined); return; }
-    if (!playing && time >= duration) setCursor(0);
+    if (!playing && time >= duration) setCursor(replayStart);
     setPlaying(b => !b);
   };
   const failScene = useCallback(() => { cancel(); setReel(undefined); setCapture(undefined); setPlaying(false); setThree(false); setReady(false); setFailed(true); }, [cancel]);
+  const FieldScene = useFieldScene(three, failScene);
   const onReady = useCallback(() => setReady(true), []);
   const setView = (value: boolean) => {
     if (reel) { setPlaying(false); setReel(undefined); }
@@ -290,22 +366,22 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     if (camera === 'receiver' && !model.routes.some(t=>t.playerId===id)) setCamera('coach');
     setSelected(id);
     pickDefense('');
-    if(simple&&present&&!comparing)setPanel('inspect');
-    if (isolation === 'assignment' && camera !== 'feet') setCamera(model.jobs[id]?.target && (motion.available || motion.pass) ? 'line' : 'follow');
+    if(simple&&present&&!panel)setPanel('inspect');
+    if (isolation === 'assignment' && camera !== 'feet') setCamera(blocksDefender(id) && (motion.available || motion.pass) ? 'line' : 'follow');
     if (Math.abs(play.players.find(p => p.id === id)?.at.x ?? 0) > 11) setWide(true);
   };
   const changePanel=(value?:typeof panel)=>{
     seek(Math.min(time,model.duration));
-    if(value!=='inspect')pickDefense('');
+    if(!value)pickDefense('');
     setPanel(value);
   };
   const changeIntent=(next:boolean)=>{
     if(next===teaching)return;
-    seek(0);pickDefense('');teach(next);setPanel(undefined);setReveal(false);setCamera(next?'coach':'broadcast');
+    seek(replayStart);pickDefense('');teach(next);setPanel(undefined);setReveal(false);setCamera(next?'coach':live.finish?'broadcast':'qb');
     setIsolation('team');remember(undefined);setFit(!next);setCut(c=>c+1);
   };
   const startCheck = (id: string) => {
-    setIsolation('team'); setView(false); setFit(false); setClean(false); setPresent(false); setHidden(false); seek(-1); setWide(false);
+    setIsolation('team'); setView(false); setFit(false); setClean(false); setPresent(false); setHidden(false); seek(earliest); setWide(!!preSnap||!!model.liveMotion&&!model.zone);
     setSelected(id); setQuiz({ active: true });
     if (dialog.current) dialog.current.scrollTop = 0;
   };
@@ -314,6 +390,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     if (later === next) return;
     setReveal(false);
     if(alternate?.finish && time>alternate.duration)setCursor(alternate.duration);
+    if(alternate && time<(alternate.preSnap?.start??-1))setCursor(alternate.preSnap?.start??-1);
     setReel(undefined); setIsolation('team'); setPlaying(false); setFit(false); setClean(false); setCamera('coach'); setQuiz({ active: false }); setLater(next);
   };
   const showCut = (view: Cut, tour: boolean) => {
@@ -331,7 +408,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     if (tour) setSpeed(.25);
     if (dialog.current) dialog.current.scrollTop = 0;
   };
-  const label = later ? 'Playbook · Rev ' + play.revision : simple ? context+' · Rev '+play.revision+' · '+(outcome?'Explore · rules':'Teach · assignments') : context;
+  const label = later ? 'Playbook · Rev ' + play.revision : simple ? context+' · Rev '+play.revision+' · '+(exploring?'Explore · rules':'Teach · assignments') : context;
   const freeze = async () => {
     if (capture || (three && !ready) || ask) return;
     seek(time);
@@ -343,8 +420,8 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
       setPad({id, image, time, later, teaching,tactical, three, camera, selected, clean, wide, hidden:hidePaths, isolation, fit: motion.enabled,
         title: (play.name || 'Untitled play') + '  /  ' + event.label,
         angle: three ? cameraNames[camera] : '2D board',
-        subtitle: ['Private staff review', label, person?.role, model.zone ? 'Unreviewed example' : 'Coach draft',
-          motion.pass ? 'Pass protection' : motion.enabled ? 'Illustrative fit' : play.defense?.defenders.length ? 'Held defense' : 'Offense only', 'Illustrative timing'].filter(Boolean).join('   ·   '),
+        subtitle: ['Private staff review', label, person?.role, run ? 'Unreviewed example' : 'Coach draft',
+          time<0&&response ? response.message : motion.pass ? 'Pass protection' : motion.enabled ? 'Illustrative fit' : play.defense?.defenders.length ? 'Held defense' : 'Offense only', 'Illustrative timing'].filter(Boolean).join('   ·   '),
         strokes: [], note:'' });
     };
     setCapture({id,done});
@@ -374,30 +451,50 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
     const at = time + direction / 30;
     // At 24 ticks, accumulated floating-point error must not keep the ball on the QB.
     const mark = [...events.map(e => e.t), duration].find(t => Math.abs(t - at) < 1e-9);
-    seek(mark ?? Math.min(duration, Math.max(-1, at)));
+    seek(mark ?? Math.min(duration, Math.max(earliest, at)));
   };
   const prev = [...events].reverse().find(e => e.t < time - 1e-7);
   const next = events.find(e => e.t > time + 1e-7);
   const warning = model.zone && !frame.ball;
   const selectedNumber = person && syntheticNumber(person.role,true);
   const stopTour = () => { if (reel) seek(time); };
+  const upcoming=steps?.find(s=>s.at>time+1e-7);
+  const scan=readPrompt(play,model,time);
   const receiver=play.players.find(p=>p.id===outcome?.targetId)?.role;
   const readKey=play.defense?.defenders.find(p=>p.id===outcome?.keyId)?.role;
   const atWhistle=!!outcome&&time>=outcome.whistle-1e-6;
   const flight=motion.football?.phase==='flight';
-  const statusText=outcome&&(atWhistle ? 'Whistle · '+model.events.at(-1)?.detail :
+  const statusText=steps&&!outcome&&time>=duration?'Whistle · QB keeps possession':scan?.label??(outcome&&(atWhistle ? 'Whistle · '+model.events.at(-1)?.detail :
     time>=outcome.contact&&outcome.result==='tackle'?'Contact · '+receiver+(outcome.ground&&time>=outcome.ground.down?' down':'') :
     time>=outcome.arrival?(outcome.result==='incomplete'?'Pass broken up':outcome.kind==='run'?(time>=outcome.arrival+.55?'Run · RB':'Handoff · RB'):'Catch · '+receiver) :
     flight?'Throw to '+receiver :
-    outcome.kind==='pass' && time>=outcome.readAt-.37?(readKey?'QB reads '+readKey:'QB read'):time<0?'Pre-snap':time<.25?'Snap':model.pass?.timing??'Mesh');
+    outcome.kind==='pass' && time>=outcome.readAt-.37?(qb.kind==='coach'&&!readKey?'QB read · Coach order':readKey?'QB reads '+readKey:'QB read'):time<0?(preSnap?event.label:'Pre-snap'):time<.25?'Snap':model.pass?.timing??'Mesh'));
   const ballLabel = frame.ball && (!subset || subset.showBall) ? 'Ball · ' + (carrier?.role ||
     (outcome?.result==='incomplete'&&time>=outcome.arrival?'Incomplete':flight?'In flight':'Snap')) : 'Teaching view';
+  // The host grants drafting separately from permission to edit staff rules.
+  // A comparison, recording or alternate revision must never supply a lesson.
+  const pinMoment=!fiveStaffOnly&&play.concept?.id!=='counter-gt@1'&&minimal&&onPin&&!paused&&!newer&&!comparing&&isolation==='team'&&
+    !quiz.active&&!busy&&!reel&&!capture&&!pad&&!pairs
+    ?()=>onPin({time,selected,...(defense&&{defenderId:defense}),camera,three,teaching:!outcome,clean,hidden,tactical,wide})
+    :undefined;
+  // This display is local to rehearsal. A stunt, rush or fit never relabels
+  // the starting technique. Leave the paused lesson and captured play alone.
+  const allowTechniques=minimal&&front.length>0&&!quiz.active&&!busy&&!reel&&!capture&&!pad&&!pairs;
+  const techniques=allowTechniques&&showTechniques?front:undefined;
+  const snapTechniques=time<=0?techniques:undefined;
+  const snapLabels=useMemo(()=>snapTechniques?Object.fromEntries(
+    snapTechniques.map(t=>[t.id,shortTechniqueCode(t.code)])):undefined,[snapTechniques]);
+  const inspectDefender=(id:string)=>{
+    setPlaying(false);
+    pickDefense(id);
+    if(!inspecting&&!comparing)setPanel('inspect');
+  };
   return (
     <dialog ref={dialog} className={minimal ? "ccr ccr-simple" : "ccr"} aria-label="Play rehearsal" onCancel={e => { e.preventDefault(); if (busy) cancel(); else close(); }}
       onKeyDown={e=>{
         if (busy || e.altKey || e.metaKey || e.ctrlKey || ask || pad || e.target instanceof HTMLSelectElement ||
           e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        if (e.key === ',' || e.key === '.') { e.preventDefault(); if (duration) step(e.key === ',' ? -1 : 1); }
+        if (e.key === ',' || e.key === '.') { e.preventDefault(); if (playable) step(e.key === ',' ? -1 : 1); }
         if (e.key.toLowerCase() === 'k') { e.preventDefault(); if (!e.repeat) togglePlay(); }
       }}>
       <div className="ccr-content" inert={busy}>
@@ -411,10 +508,15 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
           </div>
           <div className="ccr-title">
             <h2>{play.name || 'Untitled play'}</h2>
-            <p>{label} · {simple?coverName(play):play.formation.name+(play.defense?.coverageId?' · '+play.defense.coverageId.replace('-', ' '):'')}</p>
+            <p>{label} · {play.defense?.packageId?defensiveLook(play):<>{play.defense&&play.defense.frontId!=='43-over'&&frontName(play.defense.frontId)+' · '}{simple?coverName(play):play.formation.name+(play.defense?.coverageId?' · '+play.defense.coverageId.replace('-', ' '):'')}</>}</p>
           </div>
           {!simple && three && !quiz.active && <button type="button" onClick={()=>{stopTour();setPlaying(false);setPairs(true);}}>Paired motion</button>}
           <span className="ccr-flag">{install.badge}</span>
+          {pinMoment&&<button className="ccr-prepare" type="button" disabled={three&&!ready} onClick={()=>{
+            setPlaying(false);
+            setPanel('lesson');
+            jumpToLesson();
+          }}>Prepare lesson</button>}
           {simple ? <button type="button" disabled={quiz.active} onClick={()=>{
             changePanel(); setPresent(v=>!v); setReveal(false);
             if(!present){setIsolation('team');remember(undefined);}
@@ -424,7 +526,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
           {menuLabel ? <button type="button" onClick={close}>{menuLabel}</button>
             : <button type="button" className="ccr-icon" aria-label="Close rehearsal" onClick={close}><X /></button>}
         </header>
-        <InstallNotice play={source} readOnly={!staffControls}/>
+        {(!custom||paused||!minimal||install.damaged||install.check.findings.some(f=>f.options?.length))&&<InstallNotice play={source} readOnly={!staffControls}/>}
         {newer && <div className="ccr-compare">
           <ArrowLeftRight size={18} />
           <button type="button" aria-pressed={!later} onClick={() => changeVersion(false)}>Practice · Rev {pin.revision}</button>
@@ -435,15 +537,15 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
           <main className="ccr-main">
             <div className="ccr-top">
               <div className="ccr-toggle ccr-mode">
-                <button type="button" aria-pressed={!three} onClick={() => setView(false)}><Map size={16}/>2D</button>
+                <button type="button" aria-pressed={!three} onClick={() => setView(false)}><MapIcon size={16}/>2D</button>
                 <button type="button" aria-pressed={three} onClick={() => setView(true)} disabled={paused || ask}><Box size={16} />3D</button>
               </div>
               {minimal&&!paused&&<>
                 <div className="ccr-toggle study-modes" role="group" aria-label="Playback behavior">
-                  <button type="button" aria-pressed={!outcome} onClick={()=>changeIntent(true)}>Teach</button>
-                  <button type="button" aria-pressed={!!outcome} disabled={!live.finish} onClick={()=>changeIntent(false)}>Explore</button>
+                  <button type="button" aria-pressed={!exploring} onClick={()=>changeIntent(true)}>Teach</button>
+                  <button type="button" aria-pressed={exploring} disabled={!live.finish&&!checks(live)} onClick={()=>changeIntent(false)}>Explore</button>
                 </div>
-                <button type="button" aria-pressed={panel==='inspect'} onClick={()=>changePanel(panel==='inspect'?undefined:'inspect')}>Inspect</button>
+                <button type="button" aria-pressed={inspecting} onClick={()=>changePanel(inspecting?undefined:'inspect')}>Inspect</button>
                 <button type="button" aria-pressed={comparing} disabled={!outcome} onClick={()=>changePanel(comparing?undefined:'compare')}>Compare</button>
               </>}
               {three ? <select aria-label="Camera angle" value={camera} onChange={e => { stopTour(); remember(camera); setCamera(e.target.value as Camera); if (e.target.value === 'feet') { setClean(false); setFootPaths(false); } }}>
@@ -452,12 +554,12 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
                 <option value="coach">Coach angle</option><option value="top">Overhead</option><option value="side">Sideline</option>
                 {isolation !== 'defense' && <option value="player">Player close-up</option>}
                 {motion.available && (!subset || subset.showBall) && <option value="exchange">Handoff close-up</option>}
-                {(motion.available || motion.pass) && blockers.length > 0 && isolation !== 'defense' && (isolation !== 'assignment' || job?.target) && <option value="line">Line close-up</option>}
+                {(motion.available || motion.pass) && blockers.length > 0 && isolation !== 'defense' && (isolation !== 'assignment' || focusedBlock) && <option value="line">Line close-up</option>}
                 {isolation !== 'defense' && model.routes.some(t=>t.playerId===selected) && <option value="receiver">Receiver close-up</option>}
                 {isolation !== 'defense' && person && <option value="feet">Footwork</option>}
                 <option value="end">End zone</option>{isolation !== 'defense' && <option value="follow">Follow player</option>}
                 {(!subset || subset.showBall) && play.players.some(p => p.role === 'QB') && <option value="qb">QB view</option>}
-              </select> : model.zone && isolation !== 'assignment' && <button type="button" aria-pressed={!wide} disabled={ask} onClick={() => setWide(x => !x)}><Focus size={17} />{wide ? 'Box view' : 'Full field'}</button>}
+              </select> : run && isolation !== 'assignment' && <button type="button" aria-pressed={!wide} disabled={ask} onClick={() => setWide(x => !x)}><Focus size={17} />{wide ? 'Box view' : 'Full field'}</button>}
               {!quiz.active && <label className="ccr-filter" title="Isolate a group"><Layers size={15} />
                 <select aria-label="Players shown" value={isolation} onChange={e=>{
                   stopTour();
@@ -467,7 +569,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
                   if (group === 'defense') { setCamera('coach'); setWide(true); }
                   else if (group === 'assignment') {
                     if (Math.abs(person?.at.x ?? 0) > 11) setWide(true);
-                    setCamera(job?.target && (motion.available || motion.pass) ? 'line' : 'follow');
+                    setCamera(focusedBlock && (motion.available || motion.pass) ? 'line' : 'follow');
                   }
                 }}>
                   <option value="team">All players</option>
@@ -482,41 +584,47 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
                 title="Hide field graphics and labels"><Scan size={16}/><span>Clean view</span></button>}
               {!minimal && outcome && !quiz.active && <button type="button" aria-pressed={sound} disabled={noAudio} onClick={toggleSound}
                 title="Sound a short whistle at the end of single-play playback">{noAudio?'Audio unavailable':'Whistle sound'}</button>}
-              {!minimal && !outcome && motion.available && !quiz.active && <button type="button" aria-pressed={motion.enabled}
+              {!minimal && !outcome && !model.liveMotion && motion.available && !quiz.active && <button type="button" aria-pressed={motion.enabled}
                 title="Show one possible defensive step and brace" onClick={() => setFit(v => !v)}>Illustrative fit</button>}
               {!quiz.active && <button className="ccr-draw" type="button" aria-label="Draw on frame"
                 disabled={!!capture || (three && !ready) || pins.length>=10} title={pins.length>=10 ? 'Unpin a frame to make space' : 'Freeze this frame and draw'} onClick={freeze}><PenLine size={16}/>Draw</button>}
             </div>
-            {minimal&&!live.finish&&<p className="ccr-notice" role="status">{live.pass?.heldReason??'Assignment playback only. Review the drawing, protection and read before exploring a finish.'}</p>}
-            {pinError&&<p role="alert" className="ccr-notice">{pinError}</p>}
+            {minimal&&fiveStaffOnly&&<p className="ccr-notice" role="status">
+              {custom?'Staff rehearsal only · No player lesson.':
+                pressureStudy?'Blitz example · Staff only. Player lessons require a base rep with a throw.':
+                live.finish?'Edited routes · Staff only. Restore the installed routes and full QB order for a player lesson.':
+                'Read exercise · Staff only. Player lessons require a base rep with a throw.'}
+            </p>}
+            {minimal&&!live.finish&&!checks(live)&&<p className="ccr-notice" role="status">{live.pass?.heldReason??'Assignment playback only. Review the drawing, protection and read before exploring a finish.'}</p>}
+            {pinError&&!(panel==='lesson'&&pinMoment)&&<p role="alert" className="ccr-notice">{pinError}</p>}
             {failed && <p role="alert" className="ccr-notice">3D is unavailable. Your play and time are still here in 2D.</p>}
             {warning && <p role="alert" className="ccr-notice">{model.warnings[0]}</p>}
             {cameraError && <p className="ccr-notice" role="alert">Unable to capture this frame. Your play is unchanged.</p>}
-            <div ref={stage} className="ccr-stage" data-time={time} data-view={three ? '3d' : '2d'} data-selected={selected} data-mode={outcome?'explore':'teach'} data-look={play.defense?.coverageId}>
+            <div ref={stage} className="ccr-stage" data-response={response&&!paused?play.reaction?.kind:undefined}
+              data-front={play.defense?.frontId} data-call={play.defense?.packageId??'base'} data-post={play.defense?.rotation??play.defense?.coverageId} data-time={time} data-view={three ? '3d' : '2d'} data-selected={selected} data-mode={exploring?'explore':'teach'} data-look={play.defense?.coverageId}>
               {three ? <SceneBoundary failed={failScene}>
-                <Suspense fallback={null}>
-                  <FieldScene lift={lift&&!instant} tactical={tactical} onPlants={indexFeet} isolate={subset} cut={cut} capture={capture} ghost={!hidePaths && !clean && !subset ? ghost : undefined}
+                {FieldScene && <FieldScene lift={lift&&!instant} tactical={tactical} onPlants={indexFeet} isolate={subset} cut={cut} capture={capture} ghost={!hidePaths && !clean && !subset ? ghost : undefined}
                     recordFrame={status === 'recording' && activeShot && reel ? (canvas,overlay) => paint(canvas, {
                       overlay: clean ? undefined : overlay, defense:!!play.defense?.defenders.length,
                       title: (play.name || 'Untitled play') + '  /  ' + label,
                       shot: (reel.index+1) + ' / ' + reel.shots.length + '    ' + activeShot.title,
                       cue: activeShot.diagram && ghost ? 'Gold shows the selected route. Teal shows the other revision.' : activeShot.cue,
-                      time, fit: motion.enabled, pass:motion.pass, carrier:model.zone || motion.pass ? ballLabel : person?.role || 'Route',
+                      time, fit: motion.enabled, pass:motion.pass, carrier:run || motion.pass ? ballLabel : person?.role || 'Route',
                       progress:(reel.index+(time-activeShot.from)/(activeShot.to-activeShot.from))/reel.shots.length,
                     }) : undefined}
-                    model={model} motion={motion} defenderFocus={panel==='inspect'?defense:undefined} clean={clean||camera==='contact'} box={!wide} play={play} positions={frame.positions} paths={model.paths} ball={frame.ball}
+                    unitLabels={clean||camera==='contact'?undefined:snapLabels}
+                    model={model} motion={motion} defenderFocus={panel?defense:undefined} clean={clean||camera==='contact'} box={!wide} play={play} positions={frame.positions} paths={model.paths} ball={frame.ball}
                     headings={frame.headings} selected={selected} pickDefenders={minimal&&!comparing} onSelect={(id,fromDefense)=>{
-                      if(minimal&&!comparing&&fromDefense){
-                        setPlaying(false);pickDefense(id);setPanel('inspect');
-                      }else focus(id);
+                      if(minimal&&!comparing&&fromDefense)inspectDefender(id);
+                      else focus(id);
                     }} camera={camera} time={time}
-                    hidePaths={hidePaths} onFailure={failScene} onReady={onReady} />
-                </Suspense>
+                    hidePaths={hidePaths} onFailure={failScene} onReady={onReady} />}
                 {!ready && <p className="ccr-loading" role="status">Preparing the 3D field…</p>}
               </SceneBoundary> :
-                <RehearsalField isolate={subset} motion={motion} play={play} model={model} frame={frame} selected={selected}
+                <RehearsalField time={time} isolate={subset} motion={motion} play={play} model={model} frame={frame} selected={selected}
+                  techniques={snapTechniques} inspectDefender={(techniques || (minimal&&response&&time<0))&&!comparing?inspectDefender:undefined}
                   onSelect={focus} box={!wide} hidePaths={hidePaths} ghost={!hidePaths && !clean && !subset ? ghost : undefined}
-                  target={panel==='inspect'&&defense?play.defense?.defenders.find(d=>d.id===defense)?.role:hidePaths ? undefined : job?.target} pick={ask ? choose : undefined} />}
+                  target={panel&&defense?play.defense?.defenders.find(d=>d.id===defense)?.role:hidePaths ? undefined : job?.target} pick={ask ? choose : undefined} />}
               {three && ready && <div className="ccr-lens" aria-hidden="true">
                 <Aperture size={15}/>{activeShot ? '0'+((reel?.index ?? 0)+1)+' / 0'+shots.length : cameraNames[camera]}
               </div>}
@@ -524,6 +632,8 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               <div className="ccr-ball">{ballLabel}</div>
               {statusText&&!reel&&!quiz.active&&<div className={'ccr-live-call'+(atWhistle?' stopped':'')} data-testid="live-call">{statusText}</div>}
             </div>
+            {techniques&&!comparing&&isolation!=='offense'&&(!three||(!clean&&camera!=='contact'))&&
+              <FrontStrip play={play} style={techniqueStyle} selected={defense} onPick={inspectDefender}/>}
             <div className="ccr-legend">
               <span>{three && camera==='feet' ? (clean ? 'Turn off Clean view to see foot contacts' : 'Simulated weight shift · Step between plants') : outcome && !ask ? 'Illustrative rep · '+(outcome.kind==='run'?'Run fit':model.pass?.timing) : motion.pass && !ask ? 'No confirmed throw. Check the route and protection.' : motion.enabled ? 'Illustrative fit · One possible reaction. No outcome predicted.' : ask ? 'Pick the first target for ' + person?.role : three ? (ghost && !clean && !hidePaths && !subset ? 'Dashed teal shows the other revision' : 'Drag to orbit · Scroll to zoom · Double-click to reset')
                 : ghost && !hidePaths && !subset ? 'Dashed teal shows the other revision' : 'Select a player to inspect the assignment'}</span>
@@ -534,29 +644,41 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
             </div>
             <div className="ccr-transport">
               <button type="button" className="ccr-play" aria-label={playing ? 'Pause rehearsal' : 'Play rehearsal'}
-                disabled={!duration || ask || (three && !ready)} onClick={togglePlay}>{playing ? <Pause /> : <Play />}</button>
+                disabled={!playable || ask || (three && !ready)} onClick={togglePlay}>{playing ? <Pause /> : <Play />}</button>
               <button type="button" className="ccr-icon" aria-label="Restart at snap" disabled={paused || ask} onClick={() => seek(0)}><RotateCcw /></button>
               <div className="ccr-toggle ccr-frames">
                 <button type="button" className="ccr-icon" aria-label="Step back one frame" title="Back 1/30 s"
-                  disabled={ask || !duration || time <= -1} onClick={() => step(-1)}><StepBack size={17} /></button>
+                  disabled={ask || !playable || time <= earliest} onClick={() => step(-1)}><StepBack size={17} /></button>
                 <button type="button" className="ccr-icon" aria-label="Step forward one frame" title="Forward 1/30 s"
-                  disabled={ask || !duration || time >= duration} onClick={() => step(1)}><StepForward size={17} /></button>
+                  disabled={ask || !playable || time >= duration} onClick={() => step(1)}><StepForward size={17} /></button>
               </div>
-              <input type="range" aria-label="Rehearsal time" disabled={ask || !duration} min={-1} max={duration} step="any"
-                style={{'--progress':(100*(time+1)/(duration+1))+'%'} as React.CSSProperties}
+              <input type="range" aria-label="Rehearsal time" disabled={ask || !playable} min={earliest} max={duration} step="any"
+                style={{'--progress':(100*(time-earliest)/(duration-earliest))+'%'} as React.CSSProperties}
                 value={time} onChange={e => seek(Number(e.target.value))} />
               <output>{time.toFixed(2)} s</output>
               <select value={speed} disabled={!!reel} aria-label="Rehearsal speed" onChange={e => setSpeed(Number(e.target.value))}>
                 {[.125, .25, .5, 1, 1.5, 2].map(s => <option key={s} value={s}>{s}×</option>)}
               </select>
               <button type="button" aria-label="Loop rehearsal" disabled={!!reel} className="ccr-icon" aria-pressed={loop} onClick={() => setLoop(v => !v)}><Repeat2 /></button>
-            </div>
-            {minimal && !outcome && <div className="ccr-decision"><div><strong>{event.label} · Authored example</strong><p>{event.detail}</p></div></div>}
-            {minimal && !paused && outcome && read && !panel && <div className="ccr-decision">
-              <button type="button" disabled={three&&!ready} onClick={()=>{
-                seek(Math.min(duration,outcome?.readAt ?? (model.zone ? .8 : model.pass?.decision ?? (play.install?.id==='mesh' ? 2.5 : 1.5))));
+              {minimal&&!paused&&steps&&!panel&&!quiz.active&&!reel&&<button className="ccr-jump" type="button" disabled={three&&!ready}
+                onClick={()=>seek((upcoming??steps[0]).at)}>{upcoming?'Next QB read':'First QB read'}</button>}
+              {minimal && !paused && !steps && (handoff!==undefined || (outcome && read)) && !panel && <button className="ccr-jump" type="button" disabled={three&&!ready} onClick={()=>{
+                seek(Math.min(duration,handoff??outcome!.readAt));
                 setReveal(false);
-              }}>{model.zone?'Pause at handoff':'Pause for a read'}</button>
+              }}>{run?'Pause at handoff':'Pause for a read'}</button>}
+            </div>
+            {preSnap && !paused && !reel && !ask && <div role="group" aria-label="Pre-snap movement"
+              style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',padding:'4px 0'}}>
+              <button type="button" disabled={!playable || (three&&!ready)} onClick={()=>{
+                setCursor(replayStart); restart(); setPlaying(true);
+              }}>Play from start</button>
+              <button type="button" onClick={()=>seek(0)}>Go to snap</button>
+              <span>Pre-snap · {[...preSnap.moves].sort((a,b)=>a.timing.startsAt-b.timing.startsAt).map(move=>
+                (play.players.find(p=>p.id===move.playerId)?.role??'Player')+' '+move.kind).join(' + ')}</span>
+              {response && <span>Defense · {response.message}</span>}
+            </div>}
+            {minimal && !outcome && <div className="ccr-decision"><div><strong>{event.label} · {steps?'Staff example':'Authored example'}</strong><p>{event.detail}</p></div></div>}
+            {minimal && !paused && outcome && read && !panel && (canCheck || (atWhistle && outcome.ground && three)) && <div className="ccr-decision">
               {atWhistle&&outcome?.ground&&three?<div className="ccr-replay">
                 <button type="button" disabled={!ready} onClick={()=>{
                   setCamera('contact');setIsolation('team');setCut(c=>c+1);
@@ -566,7 +688,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               </div>:canCheck && <AnswerCheck
                 key={JSON.stringify([attempt,play.revision,readId,readQuestion,readAnswer,install.staff.version])}
                 nodeId={readId} question={readQuestion??read.question} onFocus={()=>setPlaying(false)}
-                answer={(readAnswer??read.answer)+(outcome.kind==='pass'&&!play.installPolicy?' This rep goes to '+(outcome.reason.split(' · ')[1] || receiver)+'.':'')}/>}
+                answer={(readAnswer??read.answer)+(outcome.kind==='pass'&&!play.installPolicy?' This rep goes to '+(steps?receiver:outcome.reason.split(' · ')[1] || receiver)+'.':'')}/>}
             </div>}
             <div ref={markers} className="ccr-steps" role="group" aria-label="Teaching checkpoints">
               {events.map((e, i) => <button type="button" key={e.t} aria-pressed={i === currentIndex} disabled={paused || ask}
@@ -579,12 +701,14 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
             </div>
           </main>
           {minimal&&!paused&&panel&&<StudyPanel play={play} model={model} motion={motion} time={time}
+            techniques={techniques} techniqueStyle={techniqueStyle}
             selected={selected} focus={focus} defense={defense} pickDefense={pickDefense} comparing={comparing}
             variants={variants} variant={variant} choose={id=>{
               seek(Math.min(time,Math.max(model.duration,variants.find(v=>v.id===id)?.model.duration??0)));
               chooseVariant(id);
             }} events={events} index={currentIndex} seek={seek}
-            pin={onPin&&isolation==='team'?()=>onPin({time,selected,...(defense&&{defenderId:defense}),camera,three,teaching:!outcome,clean,hidden,tactical,wide}):undefined}>
+            lessonJump={panel==='lesson'&&pinMoment?lessonJump:undefined}
+            pin={pinMoment} loading={three&&!ready} pinError={pinError}>
             {!comparing&&staffControls&&<FilmRules key={defense||selected} play={source}
               focusRole={play.defense?.defenders.find(d=>d.id===defense)?.role??person?.role}
               stop={()=>{setPlaying(false);seek(0);}}/>}
@@ -594,6 +718,18 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               <option value="paths">Assignments and labels</option><option value="labels">Labels only</option>
               <option value="clean">Clean 3D view</option>
             </select></label>
+            {allowTechniques&&<div className="ccr-dl-view">
+              <button type="button" aria-pressed={showTechniques} onClick={()=>setShowTechniques(value=>!value)}>DL techniques</button>
+              {techniques&&<>
+                {time>0&&<button type="button" onClick={()=>seek(0)}>View snap</button>}
+                <p>{three&&clean?'Choose labels to see numbers on the field.':
+                    three&&camera==='contact'?'Use the coach angle to see the numbers.':
+                    isolation==='offense'?'Show all players to see the front.':
+                    'Numbers show alignment at the snap. Choose a lineman under the field.'}</p>
+                {techniques.some(t=>t.ambiguous)&&<p>Letters mark gaps. Edge means wide of a tackle with no attached tight end.</p>}
+                <p role="status">{techniques.find(t=>t.id===defense)?.description}</p>
+              </>}
+            </div>}
             <button type="button" aria-pressed={tactical} onClick={()=>setTactical(v=>!v)}>Tactical 3D</button>
             <button type="button" aria-pressed={instant} onClick={()=>setInstant(v=>!v)}>Instant switch</button>
             {three&&backAngle&&<button type="button" onClick={()=>{setCamera(backAngle);remember(camera);}}>Previous angle</button>}
@@ -618,7 +754,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               {supported && <div className="ccr-export">
                 <button type="button" ref={recordButton} disabled={!!reel || (three && !ready)}
                   title="Save a silent video on this device" onClick={()=>{
-                    if (begin(label + (!model.zone && person ? ' · ' + person.role : '') + (motion.pass ? ' · Pass protection' : motion.enabled ? ' · Illustrative fit' : play.defense?.defenders.length ? ' · Held defense' : ' · Offense only'))) showCut(shots[0],true);
+                    if (begin(label + (!run && person ? ' · ' + person.role : '') + (motion.pass ? ' · Pass protection' : motion.enabled ? ' · Illustrative fit' : play.defense?.defenders.length ? ' · Held defense' : ' · Offense only'))) showCut(shots[0],true);
                   }}><Video size={16}/>Record walkthrough</button>
                 {video && <><a ref={saveVideo} aria-label="Save video" download={'Coach-Core-walkthrough.'+video.extension} href={video.url}>
                   <Download size={16}/>Save video · {video.extension.toUpperCase()}</a><small>{video.description} · Silent</small></>}
@@ -646,7 +782,7 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
                 {d.before !== d.after && <small>{d.before} → {d.after}</small>}
               </button>)}
             </section>}
-            {!ask && qb.kind !== 'none' && <section aria-label="QB guidance">
+            {!ask && !run && qb.kind !== 'none' && <section aria-label="QB guidance">
               <div className="ccr-kicker">{qb.kind === 'review' ? 'QB review required' :
                 qb.kind === 'coach' ? 'QB progression · Coach selected' : 'Quarterback read · ' + (qb.title ?? 'Smash')}</div>
               {!!(protection || play.defense?.rotation || play.defense?.pressureIds?.length) &&
@@ -661,13 +797,13 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               {three && selectedNumber && <div className="ccr-number"><Shirt size={14}/>Sample jersey #{selectedNumber}</div>}
               {person?.label && person.label !== person.role && <p>{person.label}</p>}
               {quiz.answer && <p role="status" className="ccr-feedback">{quiz.answer === job?.target ? 'Correct for this draft.' : 'You picked ' + quiz.answer + '. This draft calls for ' + job?.target + '.'}</p>}
-              {ask ? <div className="ccr-choices">{play.defense?.defenders.filter(d => Math.abs(d.at.x) < 7 && d.at.y <= 7)
+              {ask ? <div className="ccr-choices">{play.defense?.defenders.filter(d => (Math.abs(d.at.x) < 7 && d.at.y <= 7) || d.role===job?.target || (run&&!model.zone&&d.role.startsWith('CB')))
                 .map(d => <button type="button" key={d.id} onClick={() => choose(d.role)}>{d.role}</button>)}</div>
                 : <p>{job?.detail === job?.title ? 'From the assignment on this play.' : job?.detail ?? 'Check with the coach before teaching this position.'}</p>}
               {blockId && blockers.length > 0 && <div className="ccr-actions" data-node-id={blockId}>
                 {!ask && <button type="button" className="ccr-check"
                   onClick={() => startCheck(quiz.answer ? blockers[(blockers.findIndex(p => p.id === selected) + 1) % blockers.length].id
-                    : job?.target ? selected : blockers[0].id)}><Target size={16} />{quiz.answer ? 'Next blocker' : 'Check a blocker'}</button>}
+                    : focusedBlock ? selected : blockers[0].id)}><Target size={16} />{quiz.answer ? 'Next blocker' : 'Check a blocker'}</button>}
                 {quiz.active && <button type="button" onClick={() => setQuiz({ active: false })}>End check</button>}
               </div>}
             </section>
@@ -676,7 +812,10 @@ export function RehearsalDialog({ play: original, newer: revision, staffControls
               <div className="ccr-roles">{play.players.map(p => <button type="button" key={p.id} aria-pressed={p.id === selected}
                 title={p.label || p.role} onClick={() => focus(p.id)}>{p.label || labelFor(p.role,install.staff,install.jurisdiction.season,'offense')}</button>)}</div>
             </section>}
-            {!quiz.active && !outcome && motion.available && <section className="ccr-assumption">
+            {!quiz.active && time<0 && response ? <section className="ccr-assumption">
+              <h4><LocateFixed size={16}/>Before the snap</h4>
+              <p>The marked defenders reach their saved spots by the snap. Their called fits and coverage still apply.</p>
+            </section> : !quiz.active && !outcome && !model.liveMotion && motion.available && <section className="ccr-assumption">
               <h4><LocateFixed size={16}/>{motion.enabled ? 'Illustrative response' : 'Saved defense'}</h4>
               <p>{motion.enabled ? 'The front braces and linebackers take a read step. The stored alignment stays unchanged.' :
                 'Defenders hold their positions. Turn on Illustrative fit to compare one possible reaction.'}</p>

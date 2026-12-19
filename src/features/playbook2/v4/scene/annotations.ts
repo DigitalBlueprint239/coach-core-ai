@@ -1,6 +1,7 @@
 import {
   BoxGeometry, Color, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Vector3,
 } from 'three';
+import {checkIndex,checks} from './fiveGaze';
 import {groundPhase} from '../../../../football-core/groundContact';
 import {local} from '../../../../football-core/throwFlight';
 import { balanceCue, type FootPose } from './footwork';
@@ -18,12 +19,19 @@ export function makeTrails() {
     mesh.visible = !(frame.hidePaths || frame.clean);
     if (!mesh.visible) return;
     let index = 0;
-    for (const [id, points] of Object.entries(frame.paths)) {
-      if (frame.isolate && !frame.isolate.offense.has(id)) continue;
-      const block = frame.play.assignments.some(a => a.playerId === id && a.kind === 'block');
-      const selected = id === frame.selected;
-      color.setHex(selected ? 0xffd653 : block ? 0x79ebff : 0xf0fbff);
+    const approach = frame.time < 0 ? frame.model?.preSnap?.trails : undefined;
+    const response=approach && frame.model?.preSnap?.reaction;
+    const trails = [
+      ...Object.entries(approach ?? frame.paths).map(([id,points])=>({id,points,defensive:false})),
+      ...Object.entries(response?.status==='ready' ? response.trails : {}).map(([id,points])=>({id,points,defensive:true})),
+    ];
+    for (const {id,points,defensive} of trails) {
+      if (frame.isolate && !(defensive ? frame.isolate.defense : frame.isolate.offense).has(id)) continue;
+      const block = !approach && frame.play.assignments.some(a => a.playerId === id && a.kind === 'block');
+      const selected = defensive ? id===frame.defenderFocus : id===frame.selected;
+      color.setHex(defensive ? 0xff9ba9 : selected ? 0xffd653 : approach ? 0xffad54 : block ? 0x79ebff : 0xf0fbff);
       const line = (x: number, y: number, angle: number, length: number) => {
+        if (index >= mesh.instanceMatrix.count) return;
         stroke.position.set(x, selected ? .056 : .038, -y);
         stroke.rotation.y = angle;
         stroke.scale.set(length, .015, selected ? .185 : .116);
@@ -91,6 +99,11 @@ export function makeTrails() {
 type Point = { x: number; y: number };
 type Rect = Point & { w: number; h: number };
 type Hit = Rect & { id: string; defender?: boolean };
+type LabelItem = {
+  attack: boolean; selected: boolean; isKey: boolean; isTarget: boolean; isLine: boolean;
+  offscreen: boolean; id: string; role: string; text: string; ndcX: number; ndcY: number;
+  feet: Point; head: Point; bodyW: number; priority: number;
+};
 const overlaps = (a: Rect, b: Rect) => Math.abs(a.x - b.x) * 2 < a.w + b.w + 3 && Math.abs(a.y - b.y) * 2 < a.h + b.h + 2;
 export const pickHit = (hits: Hit[], point: Point) => hits.find(h =>
   Math.abs(h.x - point.x) <= h.w / 2 && Math.abs(h.y - point.y) <= h.h / 2,
@@ -98,7 +111,7 @@ export const pickHit = (hits: Hit[], point: Point) => hits.find(h =>
 export const pick = (hits: Hit[], point: Point) => pickHit(hits,point)?.id;
 
 export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: PerspectiveCamera, width: number, height: number, support?: FootPose): Hit[] {
-  const hits: Hit[] = [], occupied: Rect[] = [];
+  const hits: Hit[] = [], occupied: Rect[] = [], placedLabels: Rect[] = [];
   const project = (at: Yards, elevation: number) => {
     const p = world(at, elevation);
     const point = new Vector3(p.x, p.y, p.z).project(camera);
@@ -109,9 +122,14 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
   const compact = width < 610;
   const eye = frame.camera === 'qb' ? eyePlayer(frame.play)?.id : undefined;
   const finish=frame.model?.finish;
+  const steps=checks(frame.model);
+  const scanning=steps&&(!finish||frame.time<finish.release);
+  const step=scanning&&frame.time>=.3 ? steps[checkIndex(steps,frame.time)] : undefined;
+  const keyId=scanning ? step?.keyId??step?.watchId : finish?.keyId;
+  const targetId=scanning ? step?.playerId : finish?.targetId;
   const ground=finish?.ground;
   const fall=finish && ground ? groundPhase(finish,frame.time) : undefined;
-  const labels = [...frame.play.players, ...frame.play.defense?.defenders ?? []].flatMap(p => {
+  const labels: LabelItem[] = [...frame.play.players, ...frame.play.defense?.defenders ?? []].flatMap((p): LabelItem[] => {
     const attack = 'onLine' in p;
     if (frame.isolate && !(attack ? frame.isolate.offense : frame.isolate.defense).has(p.id)) return [];
     if (attack && p.id === eye) return [];
@@ -131,7 +149,32 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
     const onGround=ground && fall && (attack?p.id===finish?.targetId:p.id===finish?.tacklerId);
     const lowered=onGround?fall.drop:0;
     const feet = project(at, 0), head = project(at, 1.95-1.12*lowered);
-    if (!feet || !head) return [];
+    const selected = frame.defenderFocus ? !attack&&p.id===frame.defenderFocus : attack&&p.id===frame.selected;
+    const isKey = !attack && keyId === p.id;
+    const isTarget = attack && targetId === p.id;
+    const isLine = attack ? /^(C|LG|RG|LT|RT)$/.test(p.role) : /^(DE-W|DE-S|DT-S|DT-W|NG-S|NG-W|NT)$/.test(p.role);
+    const text = frame.unitLabels?.[p.id] ?? (attack ? p.label || p.role : p.role);
+    if (!feet || !head) {
+      // Track offscreen read key or target so narrow viewports still show a directional cue.
+      if (isKey || isTarget || selected) {
+        const raw = world(at, 1.2);
+        const ndc = new Vector3(raw.x, raw.y, raw.z).project(camera);
+        const behind = ndc.z > 1;
+        const sx = behind ? -ndc.x : ndc.x;
+        const sy = behind ? -ndc.y : ndc.y;
+        // Project behind-camera NDC coordinates onto the viewport perimeter so offscreen cues stay edge-anchored.
+        const edgeMag = Math.max(Math.abs(sx), Math.abs(sy), 1e-4);
+        const edgeX = edgeMag < 1 ? sx / edgeMag : sx;
+        const edgeY = edgeMag < 1 ? sy / edgeMag : sy;
+        return [{
+          attack, selected, isKey, isTarget, isLine, offscreen: true as const,
+          id: p.id, role: p.role, text, ndcX: edgeX, ndcY: edgeY,
+          feet: { x: 0, y: 0 }, head: { x: 0, y: 0 }, bodyW: 0,
+          priority: selected ? 6 : isKey ? 5 : 4,
+        }];
+      }
+      return [];
+    }
     const body = { x: (feet.x + head.x) / 2, y: (feet.y + head.y) / 2, w: Math.max(12, Math.abs(head.y - feet.y) * .48), h: Math.max(13, Math.abs(head.y - feet.y)) };
     if(onGround && fall.lean>0){
       // Keep the labels outside the prone body's projected footprint.
@@ -148,9 +191,15 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
     }
     occupied.push(body);
     if (attack || frame.pickDefenders) hits.push({ ...body, id: p.id, defender:!attack, w: Math.max(24, body.w), h: Math.max(24, body.h) });
+    // Priority hierarchy: selected (6) > read key (5) > target (4) > skill offense (3) > coverage defense (2) > line (1).
+    // In the snap overlay, place short DL numbers before the other role
+    // badges. Preserve the existing selected player, key and target priorities.
+    const numbered = !attack && isLine && frame.time <= 0 && frame.unitLabels?.[p.id] !== undefined;
+    const priority = selected ? 6 : isKey ? 5 : isTarget ? 4 : numbered ? 3.5 : attack ? (isLine ? 1 : 3) : (isLine ? 1 : 2);
     return [{
-      attack, selected: frame.defenderFocus ? !attack&&p.id===frame.defenderFocus : attack&&p.id===frame.selected, id: p.id, role:p.role, text: frame.unitLabels?.[p.id] ?? (attack ? p.label || p.role : p.role),
-      feet, head, priority: attack ? p.id === frame.selected ? 3 : 2 : frame.defenderFocus===p.id ? 4 : 1,
+      attack, selected, isKey, isTarget, isLine, offscreen: false as const,
+      id: p.id, role: p.role, text, ndcX: 0, ndcY: 0,
+      feet, head, bodyW: body.w, priority,
     }];
   });
 
@@ -253,12 +302,50 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
   ctx.font = 'bold ' + (compact ? 10 : 11) + 'px "Public Sans", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  const fits = (r: Rect) => r.x >= r.w / 2 && r.x + r.w / 2 <= width && r.y >= r.h / 2 && r.y + r.h / 2 <= height;
   for (const l of labels.sort((a, b) => b.priority - a.priority)) {
     // In the pocket, leave the protection below the eyes clear. Prioritize
     // the selected job, the read key and eligible routes over all 22 names.
-    const key=!l.attack && finish?.keyId===l.id;
-    const line=l.attack?/^(C|LG|RG|LT|RT)$/.test(l.role):/^(DE-W|DE-S|DT-S|NT)$/.test(l.role);
-    if(!l.selected&&!key){
+    const key = l.isKey;
+    const target = l.isTarget;
+    const line = l.isLine;
+    if (l.offscreen) {
+      // Offscreen directional cue for read key, target, or selected player (especially at narrow widths).
+      const arrow = Math.abs(l.ndcX) >= Math.abs(l.ndcY) ? (l.ndcX < 0 ? '◀ ' : ' ▶') : (l.ndcY > 0 ? '▲ ' : ' ▼');
+      const short = l.text.length > 6 ? l.text.slice(0, 5) + '…' : l.text;
+      const cueText = arrow.startsWith(' ') ? short + arrow : arrow + short;
+      const w = Math.ceil(ctx.measureText(cueText).width) + (compact ? 8 : 11);
+      const h = compact ? 17 : 19;
+      const margin = 6;
+      const clampX = Math.max(w / 2 + margin, Math.min(width - w / 2 - margin, (.5 + l.ndcX * .5) * width));
+      const clampY = Math.max(h / 2 + margin, Math.min(height - h / 2 - margin, (.5 - l.ndcY * .5) * height));
+      const edgeCandidates: Rect[] = [
+        { x: clampX, y: clampY, w, h },
+        { x: clampX, y: Math.max(h / 2 + margin, clampY - (h + 4)), w, h },
+        { x: clampX, y: Math.min(height - h / 2 - margin, clampY + (h + 4)), w, h },
+        { x: clampX, y: Math.max(h / 2 + margin, clampY - 2 * (h + 4)), w, h },
+        { x: clampX, y: Math.min(height - h / 2 - margin, clampY + 2 * (h + 4)), w, h },
+        { x: Math.max(w / 2 + margin, clampX - (w + 6)), y: clampY, w, h },
+        { x: Math.min(width - w / 2 - margin, clampX + (w + 6)), y: clampY, w, h },
+      ];
+      const box = edgeCandidates.find(r => fits(r) && occupied.every(o => !overlaps(o, r)))
+        ?? edgeCandidates.find(r => fits(r) && placedLabels.every(o => !overlaps(o, r)));
+      if (!box) continue;
+      occupied.push(box);
+      placedLabels.push(box);
+      if (l.attack || frame.pickDefenders) hits.unshift({ ...box, id: l.id, defender: !l.attack });
+      ctx.beginPath();
+      ctx.roundRect(box.x - w / 2, box.y - h / 2, w, h, 5);
+      ctx.fillStyle = l.selected ? '#ffd059' : l.attack ? '#0d2543' : '#551d2b';
+      ctx.fill();
+      ctx.strokeStyle = l.selected ? '#fff1c6' : key ? '#ffb4a5' : target ? '#ffd059' : l.attack ? '#94c7ff' : '#ff9389';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = l.selected ? '#152334' : '#ffffff';
+      ctx.fillText(cueText, box.x, box.y + .5);
+      continue;
+    }
+    if(!l.selected&&!key&&!target){
       if(eye&&(line||(!l.attack&&!l.role.startsWith('CB'))))continue;
       if(line&&(compact||['coach','top','broadcast'].includes(frame.camera))&&frame.time>.12)continue;
     }
@@ -268,23 +355,60 @@ export function annotate(ctx: CanvasRenderingContext2D, frame: Frame, camera: Pe
     const pad = Math.max(0, 8 - (l.feet.y - l.head.y) / 2);
     const below = { x: l.feet.x, y: l.feet.y + h / 2 + 5 + pad, w, h };
     const above = { x: l.head.x, y: l.head.y - h / 2 - 5 - pad, w, h };
-    const choices = l.attack && frame.camera !== 'qb' ? [below, above] : [above, below];
-    if(l.selected||key)for(const sign of [-1,1])choices.push({...above,x:above.x+sign*(w+6)});
-    const fits = (r: Rect) => r.x >= r.w / 2 && r.x + r.w / 2 <= width && r.y >= r.h / 2 && r.y + r.h / 2 <= height;
-    const box = choices.find(r => fits(r) && occupied.every(o => !overlaps(o, r)));
+    const choices: Rect[] = l.attack && frame.camera !== 'qb' ? [below, above] : [above, below];
+    // Give stacked defenders (e.g. SS over SAM, or #58/SAM near Y in Mesh), read keys,
+    // targets and selected players tight side-offset options with an anchored leader line.
+    const numbered = !l.attack && line && frame.time <= 0 && frame.unitLabels?.[l.id] !== undefined;
+    if (l.selected || key || target || numbered || (!l.attack && !line)) {
+      const sideOffset = Math.max(l.bodyW / 2 + w / 2 + 5, w * .72 + 5);
+      const midY = (l.head.y + l.feet.y) / 2;
+      const order = l.head.x > width / 2 ? [1, -1] : [-1, 1];
+      for (const sign of order) {
+        choices.push({ x: l.head.x + sign * sideOffset, y: l.head.y, w, h });
+        choices.push({ x: l.head.x + sign * sideOffset, y: midY, w, h });
+      }
+      if (l.selected || key || target || numbered) {
+        for (const sign of order) choices.push({ ...above, x: above.x + sign * (w + 6) });
+        // Second ring of leader-lined offsets so congested breakups/tackles never drop selected, key, or target labels.
+        choices.push({ ...above, y: above.y - (h + 6) });
+        choices.push({ ...below, y: below.y + (h + 6) });
+        const wideSide = sideOffset * 1.75;
+        for (const sign of order) {
+          choices.push({ x: l.head.x + sign * wideSide, y: l.head.y - h, w, h });
+          choices.push({ x: l.head.x + sign * wideSide, y: l.head.y + h, w, h });
+          choices.push({ ...below, x: below.x + sign * (w + 6) });
+        }
+      }
+    }
+    if (numbered) {
+      // The short side of a phone can stack both tackles, the nose and two
+      // linebackers. Find a free slot upfield before dropping a technique.
+      // Respect all body/label bounds and keep the leader short.
+      for (let dy = h; dy <= 3 * h; dy += h / 2) {
+        for (const dx of [0, -.55, .55, -1, 1]) {
+          choices.push({ ...above, x: above.x + dx * w, y: above.y - dy });
+        }
+      }
+    }
+    const priorityPin = l.selected || key || target;
+    const box = choices.find(r => fits(r) && occupied.every(o => !overlaps(o, r)))
+      ?? (priorityPin ? choices.find(r => fits(r) && placedLabels.every(o => !overlaps(o, r))) : undefined);
     if (!box) continue;
     occupied.push(box);
+    placedLabels.push(box);
     if(box!==above&&box!==below){
-      ctx.lineWidth=1.4;ctx.strokeStyle=l.selected?'#ffdf71':'#ffb4a5';
-      ctx.beginPath();ctx.moveTo(above.x,l.head.y);ctx.lineTo(box.x,box.y);ctx.stroke();
+      ctx.lineWidth=1.4;ctx.strokeStyle=l.selected?'#ffdf71':key?'#ffb4a5':target?'#ffd059':l.attack?'#94c7ff':'#ffb4a5';
+      ctx.beginPath();ctx.moveTo(l.head.x,l.head.y);ctx.lineTo(box.x,box.y);ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle;
+      ctx.beginPath();ctx.arc(l.head.x,l.head.y,2.2,0,Math.PI*2);ctx.fill();
     }
     if (l.attack || frame.pickDefenders) hits.unshift({ ...box, id: l.id, defender:!l.attack });
     ctx.beginPath();
     ctx.roundRect(box.x - w / 2, box.y - h / 2, w, h, 5);
     ctx.fillStyle = l.selected ? '#ffd059' : l.attack ? '#0d2543' : '#551d2b';
     ctx.fill();
-    ctx.strokeStyle = l.selected ? '#fff1c6' : l.attack ? '#94c7ff' : '#ff9389';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = l.selected ? '#fff1c6' : key ? '#ffb4a5' : target ? '#ffd059' : l.attack ? '#94c7ff' : '#ff9389';
+    ctx.lineWidth = l.selected || key || target ? 1.5 : 1;
     ctx.stroke();
     ctx.fillStyle = l.selected ? '#152334' : '#ffffff';
     ctx.fillText(text, box.x, box.y + .5);

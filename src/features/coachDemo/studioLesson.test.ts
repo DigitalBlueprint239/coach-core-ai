@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,describe,expect,it} from 'vitest';
 import {resolveLivePlay} from '../../football-core/livePlay';
-import {resolveRehearsal} from '../../football-core/zoneRehearsal';
+import {teachingModel} from '../playbook2/v4/executionStudy';
 import {setOption,starter} from '../../football-core/filmInstall';
 import {flipPlay,setDefense} from '../../football-core/playEditsV4';
 import {duplicatePlayDocV4,setRoleCue,validatePlayDocV4,roleCue} from '../../football-core/playDocumentV4';
@@ -10,7 +10,7 @@ import {jurisdictionForPlay} from '../../football-core/jurisdiction';
 import {plays} from './catalog';
 import {practicePlay,practiceLooks} from './rehearsal';
 import {clearDrafts,saveDraft,readDraft} from './coachDraftStore';
-import {approve,card,familyCard,group,prepare,restoreMoments,saveMoments,statusOf} from './studioLesson';
+import {approve,card,familyCard,group,prepare,pinLesson,restoreMoments,saveMoments,statusOf} from './studioLesson';
 import {possession,scenarios,type Pause} from '../playbook2/v4/executionStudy';
 const call=plays.find(c=>c.id==='slant-flat')!;
 const base=practicePlay(call)!;
@@ -39,10 +39,10 @@ describe('one clock, separate scenarios and lessons',()=>{
         expect(possession(a,0).phase).toBe('Snap');
         if(f.kind==='pass')expect(possession(a,f.release).phase).toBe('In flight');
         expect(possession(a,f.whistle).phase).toBe('Dead');
-        expect(resolveRehearsal(play).finish).toBeUndefined();
+        expect(teachingModel(play).finish).toBeUndefined();
       }
     }
-    expect(total).toBe(78);
+    expect(total).toBe(128);
   },30000);
   it('T-18 · runs comparison looks only with a supported assignment for that look',()=>{
     const staff=createStaffRulebook(base.teamId,jurisdictionForPlay(base).id);
@@ -94,7 +94,7 @@ describe('one clock, separate scenarios and lessons',()=>{
   });
 
   it('pins the approved version and exposes only the intended card',()=>{
-    const p=duplicatePlayDocV4({...base,notes:'staff strategy'},'slant-flat','Test play');
+    const p=duplicatePlayDocV4({...base,installPolicy:starter('slant-flat',0),notes:'staff strategy'},'slant-flat','Test play');
     const ref=saveDraft(p,{kind:'new'}),saved=readDraft(ref.id)!;
     const m={...prepare(saved,pause,28),observation:'private practice note'};
     expect(m.recipient).toBe(12);
@@ -121,7 +121,7 @@ describe('Coach-authorized defensive lessons',()=>{
   const call={...base,installPolicy:starter('slant-flat',0)};
   it('pins each defender to their own unit, restores the selected side, and keeps both roles private',()=>{
     for(const defender of call.defense!.defenders){
-      const moment=prepare(call,pin(defender.role),12);
+      const moment=pinLesson(call,pin(defender.role),12);
       expect(moment.recipient).not.toBe(12);
       expect(group(moment.position)).toBe(
         /^(DE-|DT-|NT)/.test(defender.role)?'DL':/^(MIKE|WILL|SAM)$/.test(defender.role)?'LB':'DB');
@@ -155,7 +155,7 @@ describe('Coach-authorized defensive lessons',()=>{
     const play={...call,installPolicy:setOption(call.installPolicy,'sf_mfo_and_inside_help_rule',{
       selected:'work_flat_or_checkdown',custom_cue_en:'Coach cue for this unit',custom_cue_es:'Clave del equipo',
     })};
-    const m=prepare(play,pin('SAM'),58);
+    const m=pinLesson(play,pin('SAM'),58);
     expect(m.job).toContain('Coach cue for this unit');
     expect(m.job).toContain('Clave del equipo');
     expect(prepare(play,pause,12).job).toContain('Coach cue for this unit');
@@ -171,17 +171,17 @@ describe('Coach-authorized defensive lessons',()=>{
 
   it('holds only the affected roles on a missing choice and never authorizes a no-throw lesson',()=>{
     const missing={...call,installPolicy:setOption(call.installPolicy,'sf_receiver_press_stem_rule',{selected:null})};
-    expect(approve(prepare(missing,pin('SAM'),58),'Coach').approved).toBe(false);
-    expect(approve(prepare(missing,pin('DE-W'),94),'Coach').approved).toBe(true);
+    expect(approve(pinLesson(missing,pin('SAM'),58),'Coach').approved).toBe(false);
+    expect(approve(pinLesson(missing,pin('DE-W'),94),'Coach').approved).toBe(true);
     const timing={...call,installPolicy:setOption(call.installPolicy,'sf_qb_press_timing_rule',{selected:null})};
-    expect(approve(prepare(timing,pause,12),'Coach').approved).toBe(false);
-    expect(approve(prepare(timing,pin('MIKE'),52),'Coach').approved).toBe(true);
+    expect(approve(pinLesson(timing,pause,12),'Coach').approved).toBe(false);
+    expect(approve(pinLesson(timing,pin('MIKE'),52),'Coach').approved).toBe(true);
     const held=setDefense({...call,installPolicy:setOption(call.installPolicy,'sf_mfo_and_inside_help_rule',{
       selected:'throwaway_protect_ball',
     })},'cover-4');
     expect(resolveLivePlay(held).pass?.heldReason).toBeTruthy();
     for(const teaching of [true,false]){
-      const lesson=prepare(held,{...pin('MIKE'),teaching},52);
+      const lesson=pinLesson(held,{...pin('MIKE'),teaching},52);
       expect(approve(lesson,'Coach').approved).toBe(false);
     }
   });
@@ -190,11 +190,11 @@ describe('Coach-authorized defensive lessons',()=>{
 describe('Position wording on a saved drawing',()=>{
   it('keeps the defender and offensive player distinct through a flip, pin, reload and approval',()=>{
     const defenderId=base.defense!.defenders.find(d=>d.role==='WILL')!.id;
-    const first=setRoleCue(base,'offense',pause.selected,'en','QB only');
+    const first=setRoleCue({...base,installPolicy:starter('slant-flat',0)},'offense',pause.selected,'en','QB only');
     const english=setRoleCue(first,'defense',defenderId,'en','Hold the weak hook');
     const play=setRoleCue(english,'defense',defenderId,'es','Protege la zona débil');
     expect(roleCue(flipPlay(play),'defense',defenderId)?.en).toBe('Hold the weak hook');
-    const moment=prepare(play,{...pause,defenderId},58);
+    const moment=pinLesson(play,{...pause,defenderId},58);
     expect(moment.job).toContain('Protege la zona débil');
     expect(moment.job).not.toContain('QB only');
     const approved=approve(moment,'Coach');

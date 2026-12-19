@@ -2,7 +2,7 @@
 // Import the authored weights and inverse binds. The rehearsal owns all motion.
 import {
   Bone, BufferGeometry, Color, Float32BufferAttribute, Group, Matrix4, type MeshDepthMaterial, Object3D,
-  Quaternion, Skeleton, SkinnedMesh, type Texture, Uint16BufferAttribute, Uint32BufferAttribute, Vector3,
+  Quaternion, Skeleton, SkinnedMesh, Sphere, type Texture, Uint16BufferAttribute, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { jerseyAtlas } from './jerseyAtlas';
@@ -270,6 +270,10 @@ export function makeAthletes(group: Group, data: AthleteData, depth: MeshDepthMa
     });
     rig.forEach(({parent},i) => (parent < 0 ? mesh : bones[parent]).add(bones[i]));
     mesh.bind(new Skeleton(bones, rig.map(b => b.inverse)), new Matrix4());
+    // Three sorts even uncullable meshes by their local bounding sphere.
+    // Use the torso as the sort center instead of skinning every vertex on
+    // the CPU at first paint. Field selection uses projected player markers.
+    mesh.boundingSphere = new Sphere(new Vector3(0, .95, 0), 3);
     mesh.frustumCulled = false;
     mesh.castShadow = !firstPerson;
     mesh.receiveShadow = !firstPerson;

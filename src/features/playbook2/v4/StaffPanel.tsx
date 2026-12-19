@@ -1,3 +1,4 @@
+import { TechniqueSettings } from './TechniquePanel';
 import {PositionCue} from './PositionCue';
 import {FilmBoard} from './FilmBoard';
 import {FilmRules} from './FilmRules';
@@ -7,7 +8,7 @@ import { jurisdictionOptions, setJerseyNumber, setJurisdiction, setMotionTiming 
 import { validMotionTiming, type MotionTiming } from '../../../football-core/jurisdiction';
 import { receiverSplitSummary, setBall, setMotion } from '../../../football-core/playEditsV4';
 import { passOptions } from '../../../football-core/passInstall';
-import { setPlayVariation } from '../../../football-core/installCheck';
+import { setPlayVariation, variationLabel } from '../../../football-core/installCheck';
 import { RULE_NODES } from '../../../football-core/ruleNode';
 import { exportStaffRulebook, importStaffRulebook, setStaffDecision, setStaffTerm, type SideOfBall } from '../../../football-core/staffRulebook';
 import { labelFor } from '../../../football-core/terminology';
@@ -22,7 +23,7 @@ type Book = ReturnType<typeof readInstall>;
 export function HashPicker({play,edit,id}:Props & {id?:string}) {
   return <select id={id} aria-label="Ball hash" className="pb2-select" value={play.ball.hash} onChange={e => {
     const hash=e.target.value as PlayDocV4['ball']['hash'];
-    edit(p => setBall(p,hash));
+    edit(p => setBall(p,hash,'fit-library'));
   }}><option value="left">Left hash</option><option value="middle">Middle</option><option value="right">Right hash</option></select>;
 }
 
@@ -103,8 +104,8 @@ function DecisionSettings({play,edit,book,save}:Props & {book:Book; save:(action
       const choice=book.staff.decisions[point.id];
       const value=!choice?'':('variationId' in choice?choice.variationId:'ask');
       const current=play.staffOverrides?.choices[point.id]??'';
-      const relevant=point.id.startsWith('inside-zone-')?play.concept?.id==='inside-zone@1':play.install?.id==='slant-flat';
-      const options=point.variations.map(item=><option key={item.id} value={item.id}>{item.label}</option>);
+      const relevant=point.id.startsWith('inside-zone-')?play.concept?.id==='inside-zone@1'&&play.defense?.frontId==='43-over'&&!play.defense.packageId:play.install?.id==='slant-flat';
+      const options=point.variations.map(item=><option key={item.id} value={item.id}>{variationLabel(play,point.id,item)}</option>);
       return <fieldset key={point.id}><legend>{point.question}</legend>
         <div className="cc-staff-row">
           <label>Team call<select aria-label={'Team call · '+point.question} value={value} onChange={e=>{
@@ -144,6 +145,7 @@ function StaffTools({play,edit,book}:Props & {book:Book}) {
   return <>
     {!book.damaged&&<>
       <DecisionSettings {...{play,edit,book,save}}/>
+      <TechniqueSettings play={play}/>
       <Glossary key={book.staff.version} {...{play,book,save}}/>
     </>}
     <details open={book.damaged||undefined}><summary>Backup and restore</summary>
@@ -217,10 +219,12 @@ export function StaffPanel({play,edit}:Props) {
           <button type="button" onClick={()=>edit(p=>setMotion(p,a.playerId,null))}>Clear {role} motions</button>
         </fieldset>;
       }
+      if(a.path && a.timing) return <p key={a.playerId}>{a.playerId} · {a.timing.inMotionAtSnap ? a.motion : 'shift'} · Use Motion &amp; shifts to edit the path and timing.</p>;
       return <Timing key={a.playerId+JSON.stringify(a.timing)} play={play} edit={edit} playerId={a.playerId} timing={a.timing}/>;
     })}
-    <FilmRules play={play} edit={edit}/>
-    <FilmBoard play={play} edit={edit}/>
+    {play.defense&&(play.defense.frontId!=='43-over'||play.defense.packageId)
+      ?<p>Front-specific staff example. The 4-3 Over film and climb choices stay in your rulebook for that front.</p>
+      :<><FilmRules play={play} edit={edit}/><FilmBoard play={play} edit={edit}/></>}
     <PositionCue play={play} edit={edit}/>
     <StaffTools key={play.teamId+'|'+play.ruleProfileId} {...{play,edit,book}}/>
   </details>;

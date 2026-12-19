@@ -10,10 +10,22 @@ export type Ground = {
   sharedVelocity: Yards;
 };
 
+// A window observation, not a coach-installed key. Omit later reads once the
+// QB commits or the protection clock expires.
+export type ReadStep = {
+  at: number;
+  playerId: string;
+  keyId?: string;
+  // The player to check on an open lane is not necessarily a closing key.
+  watchId?: string;
+  open: boolean;
+  reason: string;
+};
 export type Finish = {
+  readSteps?: ReadStep[];
   ground?: Ground;
   // One upright defender may join after first contact and peel off before down.
-  assist?: { defenderId: string; arrived: number; released: number };
+  assist?: { defenderId: string; arrived: number; released: number; upright?: boolean };
   kind: 'pass' | 'run';
   qbId: string;
   primaryId: string;

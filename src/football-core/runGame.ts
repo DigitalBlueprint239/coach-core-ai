@@ -1,10 +1,10 @@
-// Run game v1: Inside Zone against a modelled 4-3 Over (T-107, owner decision 4: run first).
+// Inside Zone against a 4-3 Over or one of the explicit Doubles staff examples in zoneFronts.
 //
 // What is deterministic here: defender levels (first/second level, in or out of the box), each blocker's target under
 // the stated blocking convention, the exchange and the runner's aiming point. What is NOT claimed: that any block is
 // won, that a lane opens, or any yardage. Timing values are a nominal teaching timeline, not measurements.
 //
-// Blocking convention used (a widely taught "covered / uncovered" inside-zone rule; recorded as coaching convention,
+// Base 4-3 blocking convention (a widely taught "covered / uncovered" inside-zone rule; recorded as coaching convention,
 // not a mandatory rule, and draft until reviewed by the football review group):
 //   1. Work from the play side to the back side. A lineman is COVERED when a first-level defender is head-up on him or
 //      shaded to his play side (within 1.6 yd). A covered lineman blocks that defender.
@@ -13,8 +13,10 @@
 //   3. If no play-side partner is covered, the uncovered lineman climbs straight to the nearest unclaimed linebacker.
 //   4. Defenders nobody is assigned to are reported (e.g. the back-side end, players outside the box), never hidden.
 // Unsupported (returns `unsupported`, nothing guessed): missing linemen/QB/back, a tight end or wing on the line near
-// the ball (not modelled yet), or a front that is not four down linemen with two or three box linebackers.
-import { alignDefense } from './defense';
+// the ball, or a front outside these five installed examples.
+import { alignDefense, isLiveFront } from './defense';
+import { fitZonePackage, type ZonePackage } from './zonePackages';
+import { frontZone, type ExampleFront } from './zoneFronts';
 import type { Evaluation, Finding } from './findings';
 import { slotsFor, strengthOf } from './formations';
 import { LINE_SLOTS, type BallAction, type LineSlot, type RunTrack } from './model';
@@ -40,7 +42,7 @@ export type TimelineEvent = { t: number; event: 'snap' | 'line-first-step' | 'me
 
 export type InsideZoneResolution = {
   concept: 'inside-zone';
-  front: '4-3-over';
+  front: '4-3-over' | ExampleFront;
   side: RunSide;
   /** +1 = offense's right, -1 = offense's left. */
   playSide: 1 | -1;
@@ -62,7 +64,7 @@ const SECOND_LEVEL_MAX_Y = 7;
 export const INSIDE_ZONE_CONVENTION =
   'Covered/uncovered inside-zone rule: covered linemen block the defender on or play-side of them; uncovered linemen double-team with the play-side neighbour and climb to the nearest linebacker. Coaching convention (draft, pending football review), not a mandatory rule.';
 
-export function resolveInsideZone(formation: Formation, side: RunSide = 'strong', defense?: Defender[]): Evaluation<InsideZoneResolution> {
+export function resolveInsideZone(formation: Formation, side: RunSide = 'strong', defense?: Defender[], frontId='43-over', packageFit?:ZonePackage): Evaluation<InsideZoneResolution> {
   const findings: Finding[] = [];
   const line = LINE_SLOTS.map(role => formation.players.find(p => p.role === role));
   if (line.some(p => !p)) return { status: 'unsupported', reason: 'Inside zone needs all five offensive linemen.', findings };
@@ -87,7 +89,20 @@ export function resolveInsideZone(formation: Formation, side: RunSide = 'strong'
     };
   }
 
+  if (frontId!=='43-over'||packageFit) {
+    const dir=strengthOf(formation)==='right'?1:-1;
+    const defenders=defense??alignDefense('cover-3',formation,undefined,'middle',frontId);
+    const base=side==='strong' && isLiveFront(frontId) &&
+      frontZone(frontId,dir,defenders,Math.abs(back.at.y),ZONE_CLOCK);
+    if(!base||(packageFit&&(packageFit.front!==frontId||packageFit.dir!==dir)))
+      return {status:'unsupported',findings,reason:'Check the installed strong-side front and all eleven defender roles.'};
+    const value=packageFit?fitZonePackage(base,packageFit,defenders):base;
+    return {status:'ok',value,findings};
+  }
   const defenders = defense ?? alignDefense('cover-3', formation);
+  if(defenders.some(d=>['NICKEL','JACK','DT-W','NG-S','NG-W'].includes(d.role))){
+    return {status:'unsupported',findings,reason:'Choose the matching defensive front before assigning Inside Zone blocks.'};
+  }
   const firstLevel = defenders.filter(d => d.at.y <= FIRST_LEVEL_MAX_Y && Math.abs(d.at.x) < BOX_HALF_WIDTH);
   const linebackers = defenders.filter(
     d => d.at.y > FIRST_LEVEL_MAX_Y && d.at.y <= SECOND_LEVEL_MAX_Y && Math.abs(d.at.x) < BOX_HALF_WIDTH,

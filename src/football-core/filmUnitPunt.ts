@@ -1,4 +1,4 @@
-import { JURISDICTIONS } from './jurisdiction';
+import { JURISDICTIONS, puntRushPermission } from './jurisdiction';
 import { Walkthrough, transfer, type Mark } from './filmUnitMotion';
 import type { UnitModel, UnitRole } from './filmUnits';
 
@@ -25,7 +25,11 @@ export function puntExample(kind:'punt-block'|'punt-coverage', c:Record<string,s
   const coverage=kind==='punt-coverage';
   const safety=c.punt_unit_safety_mode;
   const profile=c.jurisdictionId?JURISDICTIONS[c.jurisdictionId]:undefined;
-  const rush=safety==='live_rush_and_block'&&profile?.kicking?.puntRush!==false;
+  const teamProfile=c.teamJurisdictionId?JURISDICTIONS[c.teamJurisdictionId]:undefined;
+  // Separate staff choice (punt_unit_safety_mode) from competition restriction (puntRushPermission).
+  // Live rush requires BOTH explicit competition permission and explicit staff selection.
+  const perm=puntRushPermission(c.jurisdictionId,c.teamJurisdictionId);
+  const rush=safety==='live_rush_and_block'&&perm.status==='allowed';
   const stop=coverage?end:kick+.55;
   const walk=new Walkthrough(stop,mirrored);
   const add=walk.role.bind(walk);
@@ -46,12 +50,21 @@ export function puntExample(kind:'punt-block'|'punt-coverage', c:Record<string,s
     if(t<caught)return transfer({x:lateral,y:-11.15},{x:-7,y:26},(t-kick)/(caught-kick),.95,14);
     return {...p['R-RET'],z:.95};
   });
-  if(safety==='special_teams_disabled'||profile?.playersPerSide===7)
+  if(safety==='special_teams_disabled'||perm.status==='disabled')
     return stationary(rep,'Special teams disabled. No punt rep for this format.');
-  if(c.jurisdictionId&&!profile)return stationary(rep,'Coach Choice Needed · Confirm this competition before rehearsing kicks.');
-  if(!coverage&&!rush)return stationary(rep,'No rush. Punt block is off until the competition allows it and staff selects live rush.');
+  if(perm.status==='unknown-profile')
+    return stationary(rep,'Coach Choice Needed · '+perm.reason);
+  if(safety==='live_rush_and_block'&&perm.status==='prohibited')
+    return stationary(rep,'Competition restriction · '+perm.reason+' Live rush override is blocked on both kicking and receiving units.');
+  if(safety==='live_rush_and_block'&&perm.status==='unverified')
+    return stationary(rep,'Official check needed · '+perm.reason);
+  if(!coverage&&!rush){
+    return stationary(rep,perm.status==='prohibited'
+      ? 'Competition restriction · '+perm.reason+' Punt block is off.'
+      : 'No rush. Punt block is off until the competition allows it and staff selects live rush.');
+  }
   if(!rush&&safety!=='protected_no_rush_punt')rep.warnings.push('Coach Choice Needed · Confirm the competition format. Preview has no rush.');
-  if(profile?.governingBody==='NCAA'){
+  if(profile?.governingBody==='NCAA'||teamProfile?.governingBody==='NCAA'){
     const {positions}=rep.sample(0);
     if(!twoEachSide(rep.roles.filter(r=>r.side==='offense').map(r=>positions[r.id])))
       return stationary(rep,'Official check needed · Verify scrimmage kick alignment and numbering.');

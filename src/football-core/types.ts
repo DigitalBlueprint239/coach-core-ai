@@ -48,9 +48,9 @@ export type Formation = {
 };
 
 export type RouteId =
-  | 'go' | 'seam' | 'sail' | 'flat' | 'arrow' | 'curl' | 'hitch'
+  | 'go' | 'seam' | 'sit-over' | 'sail' | 'flat' | 'arrow' | 'curl' | 'hitch'
   | 'corner' | 'stick' | 'snag' | 'drag' | 'out' | 'dig' | 'swing'
-  | 'slant' | 'post' | 'wheel' | 'comeback';
+  | 'slant' | 'post' | 'deep-post' | 'switch-corner' | 'wheel' | 'comeback';
 
 export type Assignment =
   | { slot: Slot; kind: 'route'; route: RouteId; depth?: number }
@@ -70,7 +70,7 @@ export type Concept = {
 
 export type CoverageId = 'cover-0' | 'cover-1' | 'cover-2' | 'cover-3' | 'cover-4';
 
-export type DefenderRole = 'DE-S' | 'DT-S' | 'NT' | 'DE-W' | 'SAM' | 'MIKE' | 'WILL' | 'CB-S' | 'CB-W' | 'SS' | 'FS';
+export type DefenderRole = 'NICKEL' | 'JACK' | 'DT-W' | 'NG-S' | 'NG-W' | 'DE-S' | 'DT-S' | 'NT' | 'DE-W' | 'SAM' | 'MIKE' | 'WILL' | 'CB-S' | 'CB-W' | 'SS' | 'FS';
 
 export type Defender = { role: DefenderRole; at: Yards; deep: boolean };
 

@@ -28,8 +28,8 @@ type Impact={
 };
 function mass(role:string) {
   // Relative inertia only. No roster measurements or inferred injury forces.
-  return /^(DT-S|DE-S|DE-W|NT)$/.test(role)?1.27:/^(SAM|MIKE|WILL|TE)$/.test(role)?1.11:
-    /^(CB-S|CB-W|FS|SS)$/.test(role)?.96:1;
+  return /^(DT-S|DT-W|NG-S|NG-W|DE-S|DE-W|NT)$/.test(role)?1.27:/^(SAM|MIKE|WILL|JACK|TE)$/.test(role)?1.11:
+    /^(CB-S|CB-W|FS|SS|NICKEL)$/.test(role)?.96:1;
 }
 
 export function groundContact(input:Impact){

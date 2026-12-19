@@ -132,6 +132,10 @@ describe('assignment release and second defender',()=>{
       trio(plan,f.whistle);
       expect(trio(plan,a.arrived)).toEqual(reverse);
     }
-    for(const flip of [false,true])expect(reps.has('slant-flat/cover-3/'+flip)).toBe(true);
+    // Exercise both a flank fit and a helper arriving behind a forward lean.
+    for(const flip of [false,true]){
+      expect(reps.has('slant-flat/cover-3/'+flip)).toBe(true);
+      expect(reps.has('double-post/cover-1/'+flip)).toBe(true);
+    }
   });
 });

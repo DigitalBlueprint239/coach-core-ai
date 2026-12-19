@@ -1,3 +1,6 @@
+import {confirmLookChange,confirmMirror} from './confirmPlayChange';
+import { MovementButton } from './MovementEditor';
+import { setPreSnapMove } from '../../../football-core/preSnapPath';
 import { useTeamProfile } from './staffStorage';
 import { HashPicker, SplitNote, StaffPanel } from './StaffPanel';
 import { setJurisdiction } from '../../../football-core/profileEdits';
@@ -14,9 +17,14 @@ import { ArrowLeft, CalendarPlus, Copy, FileClock, FlipHorizontal2, HardDrive, R
 import {
   ROUTES, addRoutePoint, assignRoute, buildTimeline, createPlayDocV4, describeAssignment, duplicatePlayDocV4, flipPlay, jobOf, motionOf,
   movePlayer, moveRoutePoint, playFromConceptV4, positionsAt, removeJob, removeRoutePoint, renamePlay, resolveGeometry, routeOf, setBlock,
-  setAlignmentAxis, setDefense, setLabel, setMotion, setNotes, setOnLine, setProtect, setRouteDepth, setTags, snapYd,
+  setAlignmentAxis, setDefense, setLabel, setNotes, setOnLine, setProtect, setRouteDepth, setTags, snapYd,
 } from '../../../football-core';
 import type { BlockRule, CoverageId, PlayDocV4, PlayerId, ProtectionRule, RouteId } from '../../../football-core';
+import { setDefensiveFront } from '../../../football-core/playEditsV4';
+import { frontName, supportsFrontCoverage } from '../../../football-core/defense';
+import { CallPicker } from './CallPicker';
+import { setDefensiveCall } from '../../../football-core/defensiveCalls';
+import { FrontPicker } from './FrontPicker';
 import { editorTemplates, isDraftTemplate } from '../editorTemplates';
 import { isLineman, pathD, sx, sy } from '../field/geometry';
 import { deletePlayV4, isPlayConflict, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4, type ListedPlayDocV4 } from '../playStoreV4';
@@ -27,6 +35,8 @@ import { PrintActions, PrintOutput, type PrintFormat } from './OutputCards';
 import { FootballLibrary } from './FootballLibrary';
 import { RehearsalDialog } from './RehearsalDialog';
 import { newZoneRehearsal, resolveRehearsal } from '../../../football-core/zoneRehearsal';
+import { resolveLivePlay } from '../../../football-core/livePlay';
+import { teachingMotion } from '../../../football-core/teachingMotion';
 import { confirmProgression, inspectPlayV4 } from '../../../football-core/checksV4';
 import { QuarterbackPanel } from './QuarterbackPanel';
 import { OffensePanel } from './OffensePanel';
@@ -46,7 +56,7 @@ const TEMPLATES = editorTemplates();
 const ROUTE_IDS = Object.keys(ROUTES) as RouteId[];
 const BLOCK_RULES: BlockRule[] = ['unspecified', 'base', 'down', 'combo', 'zone-playside', 'zone-backside', 'pull-kick', 'pull-lead'];
 const PROTECT_RULES: ProtectionRule[] = ['unspecified', 'man', 'slide', 'big-on-big', 'check-release'];
-const MOTIONS = ['jet', 'orbit', 'across', 'return'] as const;
+const MOTIONS = ['jet', 'orbit', 'across', 'return', 'shift'] as const;
 const words = (s: string) => (s === 'unspecified' ? 'Not specified' : s.replace(/-/g, ' '));
 
 /** The stored play without the list bookkeeping fields. */
@@ -124,11 +134,18 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
   const { findings, qb, zone, protection } = useMemo(() => inspectPlayV4(install.projected), [install.projected]);
   const checks = findings.filter(f => f.code !== 'qb.review' && !f.code.startsWith('run.'));
   const timeline = useMemo(() => buildTimeline(play), [play]);
-  const exchange = useMemo(() => zone && !zone.paused && !install.paused('3d') ? resolveRehearsal(install.projected) : undefined, [install,zone]);
+  const exchange = useMemo(() => {
+    if (install.paused('3d')) return;
+    // An authored motion shares the exact staff projection, negative clock
+    // and post-snap continuation used when the coach opens Rehearse.
+    if (timeline.preSnap) return resolveLivePlay(install.projected);
+    if (zone && !zone.paused) return resolveRehearsal(install.projected);
+  }, [install,zone,timeline]);
+  const playback = exchange ?? timeline;
   const [time, setTime] = useState<number | null>(null);
   const frame = time === null ? undefined : exchange?.sample(time);
   // Any change to the play ends playback, so what is on screen is always the play being edited.
-  useEffect(() => setTime(null), [play]);
+  useEffect(() => setTime(null), [play,install]);
   const draft = useMemo(() => ({ play, source }), [play, source]);
   const recovery = useDraftV4(uid, teamId, slot, draft, dirty && view === 'editor');
   useLayoutEffect(() => {
@@ -433,7 +450,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
                 <option value="">Blank play</option>
                 {TEMPLATES.concepts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 <optgroup label="Staff concepts · review before use">
-                  {PASS_INSTALLS.filter(c=>c.formation === (newFormation==='trips-right' ? 'trips' : newFormation)).map(c=>
+                  {PASS_INSTALLS.filter(c=>c.formation === (newFormation==='trips-right' ? 'trips' : newFormation==='trey-right' ? 'trey' : newFormation)).map(c=>
                     <option key={c.id} value={'staff:'+c.id}>{c.name} · staff</option>)}
                 </optgroup>
               </select>
@@ -447,8 +464,8 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
           <section className="ccr-entry" aria-label="Inside Zone study">
             <Route size={32} aria-hidden="true" />
             <div>
-              <h2>Inside Zone · 4–3 Over</h2>
-              <p>Doubles against Cover 3. Rehearse the handoff and check each block in 2D or 3D. Private research draft, pending review.</p>
+              <h2>Inside Zone</h2>
+              <p>Start in Doubles against {frontName('43-over')} · Cover 3. Change the front in the editor and check each block. Draft — Coach Verify</p>
             </div>
             <select className="pb2-select" aria-label="Run side" value={side}
               onChange={e => setSide(e.target.value as 'strong' | 'weak')}>
@@ -505,6 +522,7 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
   const route = selected ? routeOf(play, selected) : undefined;
   const template = route?.template && ROUTE_IDS.includes(route.template.routeId) ? route.template : undefined;
   const motion = selected ? motionOf(play, selected) : undefined;
+  const shiftOnly = player && (player.onLine || player.at.y >= -1);
   const jobKind = job?.kind === 'route' || job?.kind === 'block' || job?.kind === 'protect' ? job.kind : job ? 'other' : 'none';
   const assigned = coachingRows(play, zone).filter(row => row.text);
   const selectedJob = selected ? zone?.openJobs[selected] ?? zone?.jobs[selected] ?? protection?.jobs[selected] : undefined;
@@ -541,19 +559,22 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
         <div className="pb4-tools" role="group" aria-label="Edit formation">
           <button type="button" className="pb2-btn" aria-label="Undo" title="Undo" onClick={() => dispatch({ type: 'undo' })} disabled={past.length === 0}><Undo2 size={18} /></button>
           <button type="button" className="pb2-btn" aria-label="Redo" title="Redo" onClick={() => dispatch({ type: 'redo' })} disabled={future.length === 0}><Redo2 size={18} /></button>
-          <button type="button" className="pb2-btn" aria-label="Flip" title="Mirror the play" onClick={() => edit(flipPlay)}><FlipHorizontal2 size={18} /></button>
+          <button type="button" className="pb2-btn" aria-label="Flip" title="Mirror the play" onClick={() => {if(confirmMirror(play))edit(flipPlay);}}><FlipHorizontal2 size={18} /></button>
         </div>
         <div className="pb4-row pb4-defense">
           <HashPicker play={play} edit={edit}/>
+          <FrontPicker play={play} change={front=>edit(p=>setDefensiveFront(p,front))}/>
+          <CallPicker play={play} change={id=>edit(p=>setDefensiveCall(p,id))}/>
           <label className="pb2-sr" htmlFor={`${ids}-def`}>Defense shown</label>
           <select
-            id={`${ids}-def`}
+            id={`${ids}-def`} disabled={!!play.defense?.packageId}
             className="pb2-select"
             value={play.defense?.coverageId ?? ''}
-            onChange={e => { const value = e.target.value; edit(p => setDefense(p, value ? (value as CoverageId) : null)); }}
+            onChange={e => { const value = e.target.value; if(!confirmLookChange(play,setDefense(play,value ? (value as CoverageId) : null)))return; edit(p => setDefense(p, value ? (value as CoverageId) : null)); }}
           >
             <option value="">No defense</option>
-            {teachingLibrary().coverages.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {teachingLibrary().coverages.filter(c=>!play.defense?.frontId||supportsFrontCoverage(play.defense.frontId,c.id))
+              .map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div className="pb4-tools" role="group" aria-label="Play actions">
@@ -579,12 +600,12 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
       <SplitNote play={play}/>
       <StaffPanel play={play} edit={edit}/>
       <InstallNotice play={play}/>
-      {rehearse && <RehearsalDialog play={play} initialPlayer={selected} initialTime={time ?? 0}
+      {rehearse && <RehearsalDialog play={play} initialPlayer={selected} initialTime={time ?? playback.preSnap?.start ?? 0}
         context={dirty || source.kind === 'new' ? 'Unsaved draft' : 'Playbook · Rev ' + source.revision}
         onClose={(id, cursor) => {
           setRehearse(false);
           dispatch({ type: 'select', id });
-          if (time !== null) setTime(Math.min((exchange ?? timeline).duration, Math.max(0, cursor)));
+          if (time !== null) setTime(Math.min(playback.duration, Math.max(playback.preSnap?.start ?? 0, cursor)));
         }} />}
       <OffensePanel play={play} selected={selected} onSelect={id=>dispatch({type:'select',id})}
         onChange={next=>edit(current=>current === play ? next : current)}/>
@@ -628,12 +649,16 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
             selected={time === null ? selected : undefined}
             positions={time === null ? undefined : frame?.positions ?? positionsAt(timeline, time)}
             ball={frame?.ball}
+            playbackTime={time ?? undefined}
+            defenderPositions={time !== null && exchange?.preSnap ?
+              teachingMotion(install.projected,exchange,time,true).defense : undefined}
             readOnly={time !== null}
             onSelect={id => dispatch({ type: 'select', id })}
             onMovePlayer={(id, at) => edit(p => movePlayer(p, id, at))}
             onMoveRoutePoint={(id, index, offset) => edit(p => moveRoutePoint(p, id, index, offset))}
           />
-          <PlaybackBar key={rehearse ? 'paused' : 'editor'} timeline={exchange ?? timeline} time={time} onTime={setTime} run={!!exchange} />
+          {(!timeline.preSnap || exchange) &&
+            <PlaybackBar key={rehearse ? 'paused' : 'editor'} timeline={playback} time={time} onTime={setTime} run={!!exchange?.zone} />}
           {checks.length > 0 && (
             <ul className="pb2-problems" aria-label="Play checks">
               {checks.map(f => (
@@ -736,15 +761,22 @@ const Workspace: React.FC<WorkspaceProps & { uid: string; teamId: string; teamNa
                     </select>
                   </div>
                 )}
-                {!isLineman(player.role) && (
+                {!isLineman(player.role) && player.role!=='QB' && (
                   <div className="pb4-row">
                     <label htmlFor={`${ids}-motion`}>Pre-snap motion</label>
-                    <select id={`${ids}-motion`} className="pb2-select" value={motion?.motion ?? ''} onChange={e => { const value = e.target.value; edit(p => setMotion(p, selected, value ? (value as (typeof MOTIONS)[number]) : null)); }}>
+                    <select id={`${ids}-motion`} className="pb2-select" disabled={!!busy}
+                      value={motion?.timing && !motion.timing.inMotionAtSnap ? 'shift' : motion?.motion ?? ''}
+                      onChange={e => {
+                        const value = e.target.value;
+                        if (busy || (shiftOnly && value && value !== 'shift')) return;
+                        edit(p => setPreSnapMove(p, selected, value ? {kind:value as (typeof MOTIONS)[number]} : null));
+                      }}>
                       <option value="">None</option>
-                      {MOTIONS.map(m => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
+                      {MOTIONS.map(m => <option key={m} value={m} disabled={!!shiftOnly && m!=='shift'}>{m[0].toUpperCase() + m.slice(1)}</option>)}
                     </select>
                   </div>
                 )}
+                <MovementButton disabled={!!busy} play={play} selected={selected} edit={edit} select={id=>dispatch({type:'select',id})}/>
                 {job && <button type="button" className="pb2-btn pb4-danger" onClick={() => edit(p => removeJob(p, selected))}>Remove assignment</button>}
               </>
             )}

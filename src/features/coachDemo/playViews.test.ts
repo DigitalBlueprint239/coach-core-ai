@@ -49,13 +49,13 @@ describe('demo playbook', () => {
     expect(change).not.toHaveBeenCalled();
   });
 
-  it('offers the quarterback view only for the eight playable examples', () => {
+  it('offers the quarterback view for the sixteen examples with a preconfigured read', () => {
     const supported=plays.filter(p=>practicePlay(p));
     expect(supported.map(p=>p.id).sort()).toEqual([
-      'curl-flat','flood','four-verticals','inside-zone@1','mesh','slant-flat','smash','stick',
+      'concept-dagger','counter','counter-trey','curl-flat','double-post','dragon-over','flood','four-verticals','inside-zone@1','iso','mesh','power','scissors','slant-flat','smash','stick',
     ]);
     const schematic=plays.filter(p=>!practicePlay(p));
-    expect(schematic).toHaveLength(55);
+    expect(schematic).toHaveLength(47);
     for (const call of schematic) {
       expect(practicePlay(call,true)).toBeUndefined();
       expect(practiceLooks(call,false)).toEqual([]);
@@ -71,7 +71,8 @@ describe('demo playbook', () => {
       }
       const options=practiceLooks(call,mirror);
       if (!practicePlay(call)) continue;
-      expect(options.map(option=>option.id)).toEqual(call.family==='Run'
+      const gap=['counter','counter-trey','iso','power'].includes(call.id);
+      expect(options.map(option=>option.id)).toEqual(gap||call.id==='dragon-over'?['cover-2','cover-3']:call.family==='Run'
         ? ['cover-1','cover-2','cover-3','cover-4']
         : ['cover-0','cover-1','cover-2','cover-3','cover-4']);
       for (const {id,play:live,read} of options) {
@@ -87,6 +88,15 @@ describe('demo playbook', () => {
           expect(field.find(p=>p.role===player.role),label).toMatchObject(player.at);
           const track=paths[player.id];
           const route=routes.find(r=>r.role===player.role);
+          if(gap){
+            // The legacy run drawings supplied the featured roles only.
+            // The live play owns each player's path. Assert every release
+            // starts at the mirrored catalog mark and follows a valid track.
+            expect(track?.length,label).toBeGreaterThan(1);
+            expect(track[0],label).toMatchObject(player.at);
+            expect(track.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)),label).toBe(true);
+            continue;
+          }
           if (!route&&!track?.length) continue;
           expect(route?.points,label).toHaveLength(track.length);
           track.forEach(({x,y},i)=>{
@@ -107,6 +117,11 @@ describe('demo playbook', () => {
           const adjusted=setDefense(live,look);
           // Cover 0 brings the safety inside the box. V4 pauses this run
           // instead of assigning a guessed block against that front.
+          if (['counter','counter-trey','iso','power','dragon-over'].includes(call.id)&&look!=='cover-2'&&look!=='cover-3') {
+            expect(demoRead(adjusted)).toBeUndefined();
+            expect(resolveRehearsal(adjusted).finish).toBeUndefined();
+            continue;
+          }
           if (live.concept?.family==='run'&&look==='cover-0') {
             expect(resolveRehearsal(adjusted).duration).toBe(0);
             expect(demoRead(adjusted)).toBeUndefined();

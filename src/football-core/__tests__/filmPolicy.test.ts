@@ -32,6 +32,37 @@ function quickGame(){
 }
 
 describe('Staff film policy integration',()=>{
+  it.each(familiesList)('keeps the same %s rulebook for a repeated policy or absent removal',kind=>{
+    const policy=starter(kind,0);
+    const first=setFilmPolicy(base,kind,policy);
+    expect(first.version).toBe(base.version+1);
+    expect(first.filmPolicies?.[kind]).not.toBe(policy);
+    expect(setFilmPolicy(first,kind,policy)).toBe(first);
+    const reversed={install_options:Object.fromEntries(Object.entries(policy.install_options).reverse()),kind};
+    expect(setFilmPolicy(first,kind,reversed)).toBe(first);
+    const cleared=setFilmPolicy(first,kind);
+    expect(cleared.version).toBe(first.version+1);
+    expect(setFilmPolicy(cleared,kind)).toBe(cleared);
+    expect(setFilmPolicy(base,kind)).toBe(base);
+  });
+
+  it('compares both cue languages and the selected option independently of field order',()=>{
+    const option='def_single_high_run_fit';
+    const call={selected:'uniform_box_force',custom_cue_en:'Box',custom_cue_es:'Encerrar'};
+    const policy={kind:'lead' as const,install_options:{[option]:call}};
+    const first=setFilmPolicy(base,'lead',policy);
+    const apply=(fields:Partial<typeof call>)=>setFilmPolicy(first,'lead',{
+      kind:'lead',install_options:{[option]:{custom_cue_es:'Encerrar',custom_cue_en:'Box',selected:'uniform_box_force',...fields}},
+    });
+    expect(apply({})).toBe(first);
+    expect(apply({custom_cue_en:'Keep outside'}).version).toBe(first.version+1);
+    expect(apply({custom_cue_es:'Mantener afuera'}).version).toBe(first.version+1);
+    expect(apply({selected:'uniform_spill_overlap'}).version).toBe(first.version+1);
+    expect(()=>apply({custom_cue_en:' '})).toThrow();
+    expect(()=>setFilmPolicy(first,'lead',null as unknown as typeof policy)).toThrow();
+    expect(()=>setFilmPolicy(first,'unknown' as FilmKind)).toThrow();
+  });
+
   it('exposes all 18 choices across the seven separate examples, with a blank custom preset',()=>{
     expect(presetNames).toHaveLength(4);
     expect(familiesList).toHaveLength(7);

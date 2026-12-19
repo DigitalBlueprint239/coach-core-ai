@@ -141,3 +141,21 @@
   .simple>main .clip-heading button{padding-inline:8px;font-size:13px}
  }
 }
+
+/* The teaching stop belongs beside Play, within reach on short phone screens. */
+.simple .ccr-simple .ccr-jump {color:#a3f8ec;border-color:#489a96;background:#103639}
+@media (max-width:640px) {
+  .simple .ccr-simple .ccr-transport {
+    grid-template-columns:44px 44px minmax(68px,auto) 1fr;
+    gap:4px;
+  }
+  .simple .ccr-simple .ccr-transport input {grid-column:1/-1;grid-row:1;padding-right:63px;box-sizing:border-box}
+  .simple .ccr-simple .ccr-transport output {grid-column:4;grid-row:1;justify-self:end;pointer-events:none}
+  .simple .ccr-simple .ccr-transport :is(.ccr-play,.ccr-icon) {width:44px;height:44px}
+  .simple .ccr-simple .ccr-transport select {max-width:76px}
+  .simple .ccr-simple .ccr-jump {padding:5px 3px;white-space:normal;font-size:13px;line-height:1.2}
+}
+@media (max-height:625px) and (max-width:640px) and (orientation:portrait) {
+  .simple .ccr-simple .ccr-stage {flex:0 0 auto;height:38dvh;min-height:204px}
+  .simple .ccr-simple .ccr-transport {padding:4px 0}
+}

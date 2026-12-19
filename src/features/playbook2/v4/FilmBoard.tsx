@@ -1,14 +1,21 @@
 import {roleCue} from '../../../football-core/playDocumentV4';
-import React,{lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
-import {activeChoices,families,kindFor,policyHolds,starter,type FilmKind} from '../../../football-core/filmInstall';
+import React,{lazy,Suspense,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {activeChoices,families,kindFor,rulesByKind,type FilmKind} from '../../../football-core/filmInstall';
 import {filmUnit,type UnitRole} from '../../../football-core/filmUnits';
+import {teachingCheckHeld,teachingHoldsRole,teachingPolicyFor} from '../../../football-core/teachingPolicy';
 import type {PlayDocV4} from '../../../football-core/playDocumentV4';
 import {resolveLivePlay} from '../../../football-core/livePlay';
+import {installedRead} from '../../../football-core/passInstall';
 import {teachingMotion} from '../../../football-core/teachingMotion';
 import {allFilmJobs} from '../../../football-core/filmJobs';
 import {unitScene} from './filmScene';
 import {FilmLesson} from './FilmLesson';
-import {applies,FilmRules} from './FilmRules';
+import {lessonText} from './filmLessonLanguage';
+import {jurisdictionOptions,setJurisdiction} from '../../../football-core/profileEdits';
+import {FilmRules} from './FilmRules';
+import {filmCompetition} from './filmCompetition';
+import {StaffAccount,useTeamProfile} from './staffStorage';
+import {useLessonLanguage,type LessonLanguageChoice} from './useLessonLanguage';
 import {useInstall} from './useInstall';
 import {InstallNotice} from './InstallNotice';
 import type {Yards} from '../../../football-core/types';
@@ -29,12 +36,35 @@ export function FilmBoard({play,edit,alternate}:{play:PlayDocV4;edit?:Edit;alter
   </>;
 }
 
-function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:PlayDocV4;edit?:Edit;close:()=>void}){
+// The Home shortcut opens a classroom example only. No pin, editor or
+// publication callback is available in this dialog.
+export function ClassroomBoard({kind,slant,zone,close,readOnly=false,cues}:{
+  readOnly?:boolean;cues?:LessonLanguageChoice;
+  kind:FilmKind;slant:PlayDocV4;zone:PlayDocV4;close:()=>void;
+}){
+  return <Board original={slant} alternate={zone} initial={kind} close={close} readOnly={readOnly} cues={cues}/>;
+}
+
+function Board({original,alternate,edit,close,initial,readOnly=false,cues}:{
+  readOnly?:boolean;cues?:LessonLanguageChoice;
+  original:PlayDocV4;alternate?:PlayDocV4;edit?:Edit;close:()=>void;initial?:FilmKind;
+}){
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close();},[]);
-  const [kind,change]=useState<FilmKind>(kindFor(original)??'counter');
-  const source=alternate&&kind===kindFor(alternate)?alternate:original;
-  const root=kindFor(source);
+  // Close before React removes the dialog so the browser can restore its opener.
+  useLayoutEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close();},[]);
+  const [kind,change]=useState<FilmKind>(initial??kindFor(original)??'counter');
+  const account=useContext(StaffAccount);
+  const shared=cues?.readOnly===readOnly?cues:undefined;
+  const own=useLessonLanguage(original.teamId,readOnly,!shared);
+  const {es,language,failed:languageFailed}=shared??own;
+  const drawing=alternate&&kind===kindFor(alternate)?alternate:original;
+  const punt=kind.startsWith('punt-');
+  const [competitionId,bind]=useState('');
+  const canBind=!readOnly&&punt&&!edit&&drawing.ruleProfileId==='eleven-player@1';
+  const source=useMemo(()=>canBind&&competitionId?setJurisdiction(drawing,competitionId):drawing,
+    [drawing,competitionId,canBind]);
+  const team=useTeamProfile(source.teamId);
+  const competition=filmCompetition(source,team);
   const controls=useRef<HTMLElement>(null);
   const pitch=useRef<HTMLDivElement>(null);
   const [selected,pick]=useState('');
@@ -47,21 +77,34 @@ function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:Pl
   const [running,start]=useState(false);
   const stop=()=>{start(false);seek(0);};
   const install=useInstall(source);
-  const policy=useMemo(()=>(root===kind?install.projected.installPolicy:install.staff.filmPolicies?.[kind])??starter(kind,3),
-    [root,kind,install]);
+  const policy=useMemo(()=>teachingPolicyFor(source,install.staff,kind),[source,kind,install.staff]);
+  const puntHold=punt?competition.puntHold(policy.install_options.punt_unit_safety_mode?.selected??undefined):undefined;
   const data=useMemo(()=>{
     if(isUnit(kind)){
-      const rep=filmUnit(kind,{...activeChoices(policy),jurisdictionId:source.ruleProfileId,punt_arrival_tie:tie?'yes':'no'},mirror,late);
+      const calls=activeChoices(policy);
+      // A held call must never reach the motion model as a live rush, even
+      // when it was saved in a previous session or loaded from a backup.
+      if(puntHold)calls.punt_unit_safety_mode='special_teams_disabled';
+      const rep=filmUnit(kind,{...calls,jurisdictionId:source.ruleProfileId,...(team.id&&{teamJurisdictionId:team.id}),punt_arrival_tie:tie?'yes':'no'},mirror,late);
       const scene=unitScene(rep,source);
-      return {...scene,rows:rep.roles,moments:rep.moments,warnings:rep.warnings,blocked:rep.moments.length<2};
+      return {...scene,rows:rep.roles,moments:rep.moments,warnings:puntHold?[]:rep.warnings,blocked:!!puntHold||rep.moments.length<2};
     }
     const play=install.projected;
     const model=resolveLivePlay(play);
+    const readHeld=kind==='slant-flat'&&(!installedRead(play)||play.defense?.pressureIds?.length||play.hot);
+    // A deliberate no-throw has a whistle and an assignment for each role.
+    // Only the local coach preview may use it. Approval still requires a supported finish.
+    const deliberate=!!model.pass?.staffNoThrow&&!readHeld&&
+      policy.install_options.sf_mfo_and_inside_help_rule?.selected==='throwaway_protect_ball';
+    const reason=deliberate?undefined:model.pass?.heldReason??(readHeld?'Confirm the installed read without a pressure or hot call before previewing.':
+      !model.finish?'Confirm the finish before previewing this assignment.':undefined);
     return {play,model,rows:allFilmJobs(play,model),moments:model.events.map(e=>({time:e.t,label:e.label})),
-      warnings:model.pass?.heldReason?[model.pass.heldReason]:[],blocked:install.paused('3d')};
-  },[kind,source,install,policy,tie,mirror,late]);
+      warnings:reason?[reason]:[],blocked:install.paused('3d')};
+  },[kind,source,install,policy,tie,mirror,late,puntHold,team.id]);
   const {play,model,rows,moments,warnings,blocked}=data;
-  const row=rows.find(r=>keyOf(r)===selected)??rows.find(r=>r.id===(kind==='punt-coverage'?'K-02':'O-LG'))??rows.find(r=>r.label==='QB')??rows[0];
+  const row:UnitRole=rows.find(r=>keyOf(r)===selected)??rows.find(r=>r.id===(kind==='punt-coverage'?'K-02':'O-LG'))??rows.find(r=>r.label==='QB')??rows[0];
+  const translated=useMemo(()=>lessonText(row,kind,es),[row,kind,es]);
+  const labels=useMemo(()=>rows.map(r=>lessonText(r,kind,es)),[rows,kind,es]);
   const end=model.duration;
   const at=blocked?0:Math.min(time,end);
   useEffect(()=>{
@@ -75,27 +118,49 @@ function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:Pl
     timer=requestAnimationFrame(tick);
     return ()=>cancelAnimationFrame(timer);
   },[running,end,blocked]);
-  useEffect(()=>{if(blocked||time>=end)start(false);},[time,end,blocked]);
+  useEffect(()=>{
+    if(blocked){start(false);seek(0);mode(false);}
+    else if(time>=end)start(false);
+  },[time,end,blocked]);
   const sample=model.sample(at);
   const motion=teachingMotion(play,model,at,true);
   const offense=row.side==='offense';
   const pos=(r:UnitRole)=>(r.side==='offense'?sample.positions:motion.defense)[r.id];
   const posLabel=(pt:Yards|undefined)=>pt?pt.x.toFixed(1)+' / '+pt.y.toFixed(1)+' yd':'Alignment pending';
-  const stamp=[source.ruleProfileId,source.revision,install.staff.version,kind,mirror,late,tie,
-    source.ball.hash,source.defense?.coverageId,source.defense?.rotation].join('·');
+  const stamp=JSON.stringify([account,source.teamId,source.ruleProfileId,team.id,team.unavailable,source.revision,install.staff.version,
+    kind,mirror,late,tie,source.ball.hash,source.defense?.coverageId,source.defense?.rotation]);
   function select(id:string,def=false){
     pick((def?'defense/':'offense/')+id);start(false);
   }
-  const punt=kind.startsWith('punt-');
   const top=punt?40:20, height=punt?58:32;
   const {x:center,hash,width}=turf(play);
-  const outstanding=policyHolds(policy);
-  const pending=(r:UnitRole)=>outstanding.some(({rule})=>applies(rule,isUnit(kind)?r.id:r.label));
-  const showAt=(element:HTMLElement|null)=>element?.scrollIntoView({block:'start'});
+  const pending=useMemo(()=>new Set(rows.filter(r=>puntHold||teachingHoldsRole(policy,isUnit(kind)?r.id:r.label))),
+    [rows,puntHold,policy,kind]);
+  const hold=blocked||!!warnings.length||install.damaged||(!isUnit(kind)&&teachingCheckHeld(policy,install.check));
+  const showAt=(element:HTMLElement|null)=>{
+    if(!element)return;
+    element.focus({preventScroll:true});
+    element.scrollIntoView({block:'start'});
+  };
   const point=motion.football??sample.ball;
-  return <dialog className="fi-board" ref={dialog} aria-label="Coach all 22" onCancel={e=>{e.preventDefault();close();}}>
-    <header><div><strong>Coach all 22</strong><small className="fi-meta">Staff Rulebook · Draft — Coach Verify · {source.ruleProfileId}</small></div>
-      <button type="button" onClick={close}>Back to play</button></header>
+  return <dialog className="fi-board" ref={dialog}
+    onKeyDown={e=>{
+      if(e.key!=='Tab'||e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+      const controls=Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+        'a[href],button,input,select,textarea,summary,[tabindex]'
+      )).filter(el=>{
+        // Chrome can report rectangles for links inside collapsed film notes.
+        const closed=el.closest('details:not([open])');
+        if(closed&&closed.querySelector(':scope > summary')!==el)return false;
+        return el.tabIndex>=0&&!el.matches(':disabled')&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
+      });
+      if(!controls.length)return;
+      const first=controls[0],last=controls[controls.length-1];
+      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+    }} aria-label="Coach all 22" onCancel={e=>{e.preventDefault();close();}}>
+    <header><div><strong>Coach all 22</strong><small className="fi-meta">Staff Rulebook · Draft — Coach Verify</small></div>
+      <button type="button" onClick={close}>{readOnly?'Back to workspace':initial?'Back to home':'Back to play'}</button></header>
     <div className="fi-grid">
       <div className="fi-main">
         <div className="fi-bar">
@@ -110,7 +175,24 @@ function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:Pl
           </>}
           <button type="button" aria-pressed={three} disabled={blocked} onClick={()=>{start(false);fail(false);mode(!three);}}>{three?'2D board':'3D field'}</button>
         </div>
-        <div className="fi-field" ref={pitch} data-time={at.toFixed(3)} data-count={rows.length} data-view={three&&!blocked?'3d':'2d'}>
+        <label>Pin an assignment<select aria-label="Pin an assignment" value={keyOf(row)} onChange={e=>{pick(e.target.value);start(false);}}>
+          {(['offense','defense'] as const).map(side=><optgroup key={side} label={punt?(side==='offense'?'Kicking':'Receiving'):side}>
+            {labels.filter(r=>r.side===side).map(r=><option key={r.id} value={r.qualifiedId}>{r.label} · {r.job}</option>)}
+          </optgroup>)}
+        </select></label>
+        <button type="button" className="fi-jump" onClick={()=>{
+          const panel=dialog.current?.querySelector<HTMLElement>('.fi-lesson');
+          panel?.focus();panel?.scrollIntoView({block:'center'});
+        }}>Read assignment</button>
+        {canBind&&<label>Punt example competition
+          <select value={source.ruleProfileId} onChange={e=>{stop();mode(false);bind(e.target.value);}}>
+            {jurisdictionOptions(drawing).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>}
+        <small>This play uses {competition.playName}{competition.teamName&&<> · New plays use {competition.teamName}</>}</small>
+        {puntHold&&<p className="fi-hold" role="status">{puntHold}</p>}
+        {punt&&competition.synthetic&&<small>Synthetic example only. Basic alignment does not confirm league rules.</small>}
+        <div className="fi-field" ref={pitch} tabIndex={-1} data-time={at.toFixed(3)} data-count={rows.length} data-view={three&&!blocked?'3d':'2d'}>
           {three&&!blocked?<Suspense fallback={<p>Preparing 3D…</p>}>
             <Field key={kind} play={play} model={model} motion={motion} headings={sample.headings} positions={sample.positions}
               paths={model.paths} time={at} ball={sample.ball} camera="coach" hidePaths lift={false}
@@ -129,7 +211,7 @@ function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:Pl
               return <g key={keyOf(r)} data-role={r.id} onClick={()=>select(r.id,r.side==='defense')}
                 transform={'translate('+p.x+' '+(-p.y)+')'} style={{cursor:'pointer'}}>
                 {row===r&&<circle r="1.35" fill="none" stroke="#ffd065" strokeWidth=".22"/>}
-                <circle r=".81" stroke={pending(r)?'#ffc756':'#fff'} strokeWidth={pending(r)?'.18':'.1'} fill={r.side==='offense'?'#03283c':'#ad390b'}/>
+                <circle r=".81" stroke={pending.has(r)?'#ffc756':'#fff'} strokeWidth={pending.has(r)?'.18':'.1'} fill={r.side==='offense'?'#03283c':'#ad390b'}/>
                 <text y=".23" fontSize={r.label.length>3?'.45':'.69'} fill="#fff" textAnchor="middle" fontWeight="700">{r.label}</text>
               </g>;
             })}
@@ -144,25 +226,40 @@ function Board({original,alternate,edit,close}:{original:PlayDocV4;alternate?:Pl
           <span>{at.toFixed(2)} s</span>
         </div>
         <div className="fi-picks">{moments.map((m,i)=><button type="button" key={i} disabled={blocked} onClick={()=>{start(false);seek(Math.max(0,m.time));}}>{m.label}</button>)}</div>
-        <div className="fi-active"><div><b>{row.label} · {row.job}</b>
-          <small>{row.trigger} · {row.next}</small></div>
+        <div className="fi-active"><div lang={es?'es':'en'}><b>{row.label} · {translated.job}</b>
+          <small>{translated.trigger} · {translated.next}</small></div>
           <button type="button" onClick={()=>showAt(controls.current)}>Teaching rules</button></div>
-        {!isUnit(kind)&&<InstallNotice play={source}/>}
+        {!readOnly&&!isUnit(kind)&&<InstallNotice play={source}/>}
         {warnings.map(w=><p className="fi-hold" key={w}>{w}</p>)}
         <small>Tap a player to see the job. Synthetic example · Estimated timing.</small>
-        <label>Pin an assignment<select aria-label="Pin an assignment" value={keyOf(row)} onChange={e=>{pick(e.target.value);start(false);}}>
-          {(['offense','defense'] as const).map(side=><optgroup key={side} label={punt?(side==='offense'?'Kicking':'Receiving'):side}>
-            {rows.filter(r=>r.side===side).map(r=><option key={r.id} value={keyOf(r)}>{r.label} · {r.job}</option>)}
-          </optgroup>)}
-        </select></label>
+        {row.alignmentSide&&<small className="fi-alignment" lang={es?'es':'en'}>{es?
+          'Alineación inicial · '+({left:'izquierda',right:'derecha',middle:'centro'}[row.alignmentSide]):
+          'At the snap · '+row.alignmentSide}
+          {row.relativeSide&&row.relativeSide!=='center'&&!punt&&<> · {es?
+            (row.relativeSide==='playside'?'lado de la jugada':'lado opuesto'):
+            (row.relativeSide==='playside'?'play side':'back side')}</>}</small>}
+        {model.pass?.staffNoThrow&&!hold&&<small lang={es?'es':'en'}>{es?
+          'Sin pase por decisión del entrenador. Vista previa local.':
+          'No throw by staff rule. Local preview only.'}</small>}
         <small className="fi-spot">{row.id} · lateral / downfield · {posLabel(pos(row))}</small>
-        <FilmLesson key={stamp+keyOf(row)} wording={isUnit(kind)?undefined:roleCue(play,row.side,row.id)} policy={policy} row={row} hold={blocked||!!warnings.length||install.damaged} stamp={stamp}/>
+        {languageFailed&&<small role="status">{es?'El idioma solo se guardó para esta vista.':'Language changed for this view only.'}</small>}
+        <FilmLesson key={stamp+keyOf(row)} wording={isUnit(kind)?undefined:roleCue(play,row.side,row.id)}
+          policy={policy} row={row} text={translated} es={es} language={language} mirror={mirror} hold={hold} alignmentOnly={punt&&blocked} stamp={stamp}/>
       </div>
-      <aside ref={controls}>
+      <aside ref={controls} tabIndex={-1}>
         <button className="fi-mobile" type="button" onClick={()=>showAt(pitch.current)}>See the field</button>
-        <h3>Teach {families[kind]}</h3>
+        <h3>{readOnly?'Walk through':'Teach'} {families[kind]}</h3>
         {kind==='punt-coverage'&&<p>The delay and downfield exchange come from separate examples. This is one possible response.</p>}
-        <FilmRules key={kind+keyOf(row)} play={source} edit={edit} kind={kind} focusRole={isUnit(kind)?row.id:row.label} stop={stop} expanded/>
+        {readOnly?<section aria-label="Current teaching rules">
+          <p>Walkthrough only. Only the head coach can change the Staff Rulebook or approve a lesson.</p>
+          {rulesByKind[kind].map(rule=>{
+            const item=policy.install_options[rule.key];
+            const option=rule.options.find(o=>o.id===item?.selected);
+            return <p key={rule.key}><strong>{rule.label}</strong><br/>{option?.label??'Coach choice needed'}</p>;
+          })}
+          {install.check.findings.map((finding,i)=><p className="fi-hold" key={i}>{finding.message}</p>)}
+        </section>:<FilmRules key={kind+keyOf(row)} play={source} edit={edit} kind={kind} livePuntHold={punt?competition.liveHold:undefined}
+          focusRole={isUnit(kind)?row.id:row.label} stop={stop} expanded/>}
       </aside>
     </div>
   </dialog>;

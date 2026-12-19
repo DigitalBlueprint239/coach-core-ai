@@ -9,6 +9,8 @@ export type FootPose = {
   hip: number; left: Foot; right: Foot; swing: number; effort: number;
   /** Distinguish a protected passer and a scanning back from an exchange. */
   pass?: 'drop' | 'set' | 'scan' | 'route' | 'rush';
+  /** The player is already moving into the snap, or resetting from a shift. */
+  approach?: boolean;
   /** Signed transfer toward the supporting leg. +1 is the right foot. */
   transfer?: number;
   /** Load response already applied to hip height, in yards. */
@@ -261,10 +263,10 @@ const heightLimit = (socket: Yards, foot: Foot) =>
  */
 export function buildFootwork(sample: (t: number) => Body, duration: number, role: string, engaged = false,
   routeBreaks?: readonly number[], pass?: FootPose['pass'], live = false): (t: number) => FootPose {
-  const line = /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|NT)$/.test(role);
-  const defender = /^(SAM|MIKE|WILL|CB-S|CB-W|SS|FS)$/.test(role);
+  const line = /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|DT-W|NG-S|NG-W|NT)$/.test(role);
+  const defender = /^(SAM|MIKE|WILL|NICKEL|JACK|CB-S|CB-W|SS|FS)$/.test(role);
   const guard = role === 'LG' || role === 'RG';
-  const backer = /^(MIKE|WILL|SAM)$/.test(role);
+  const backer = /^(MIKE|WILL|SAM|JACK)$/.test(role);
   const rest = role === 'C' ? .63 : line ? .676 : role === 'QB' ? .823 : backer ? .738 : .768;
   const width = line ? .268 : defender || pass === 'scan' ? .234 : role === 'QB' ? .203 : .173;
   const end = Number.isFinite(duration) ? Math.max(0, duration) : 0;

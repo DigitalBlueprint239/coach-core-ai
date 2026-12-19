@@ -22,10 +22,10 @@ const rest = { hip: 0, lean: 0, twist: 0, roll: 0, shiftX: 0, shiftZ: 0 };
 // The brace depends on separation. A late arriving partner adds a second,
 // smaller compression. Two recovery steps damp away on the same play clock
 // for either playback direction. Never alter the underlying assignment.
-const linebacker = (role?: string) => /^(WILL|MIKE|SAM)$/.test(role ?? '');
+const linebacker = (role?: string) => /^(WILL|MIKE|SAM|JACK)$/.test(role ?? '');
 export function blockLoad({at, facing, role, attack, time, contacts, fit, feet}: BodyFrame) {
   const backer = !attack && linebacker(role);
-  if (!contacts.length || !(backer || /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|NT)$/.test(role))) return rest;
+  if (!contacts.length || !(backer || /^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|DT-W|NG-S|NG-W|NT)$/.test(role))) return rest;
   let weight = 0, pressure = 0, lateral = 0, total = 0, tight = 0;
   for (const contact of contacts) {
     const dx = contact.at.x-at.x, dy = contact.at.y-at.y;

@@ -6,12 +6,15 @@ import { sheetBounds } from './scene/space';
 import { pathD, sx, sy } from '../field/geometry';
 
 import type { TeachingMotion } from '../../../football-core/teachingMotion';
+import type { DlTechnique } from '../../../football-core/dlTechniques';
+import {shortTechniqueCode} from './techniqueLabels';
 type Props = {
   motion: TeachingMotion;
   isolate?: { offense: Set<string>; defense: Set<string>; showBall: boolean };
   play: PlayDocV4;
   model: Rehearsal;
   frame: ReturnType<Rehearsal['sample']>;
+  time?: number;
   selected: string;
   onSelect: (id: string) => void;
   hidePaths: boolean;
@@ -19,10 +22,12 @@ type Props = {
   ghost?: { path?: Yards[]; at?: Yards };
   target?: string;
   pick?: (role: string) => void;
+  techniques?: readonly DlTechnique[];
+  inspectDefender?: (id:string) => void;
 };
 
 // Presentation only. Use the editor's yard transform throughout, including the comparison overlay.
-export function RehearsalField({ isolate, motion, play, model, frame, selected, onSelect, hidePaths, box, ghost, target, pick }: Props) {
+export function RehearsalField({ isolate, motion, play, model, frame, time=0, selected, onSelect, hidePaths, box, ghost, target, pick, techniques, inspectDefender }: Props) {
   const id = useId().replace(/:/g, '');
   const field = FIELD_PROFILES[play.fieldProfileId];
   const offset = field.hashFromCenterYd * (play.ball.hash === 'left' ? 1 : play.ball.hash === 'right' ? -1 : 0);
@@ -32,6 +37,8 @@ export function RehearsalField({ isolate, motion, play, model, frame, selected, 
   const x = sx(bounds.left), y = sy(bounds.top);
   const crop = [x, y, sx(bounds.right) - x, sy(bounds.bottom) - y].map(v => +v.toFixed(6)).join(' ');
   const ball = motion.football ?? frame.ball;
+  const approach = time < 0 ? model.preSnap?.trails : undefined;
+  const response = time < 0 && model.preSnap?.reaction?.status === 'ready' ? model.preSnap.reaction : undefined;
   const radius = bounds.close ? 5.1 : 7.4;
   const crowded = (at: Yards) => Object.values(frame.positions).some(near =>
     at !== near && Math.hypot(at.x - near.x, at.y - near.y) < 1.45);
@@ -44,6 +51,9 @@ export function RehearsalField({ isolate, motion, play, model, frame, selected, 
       <defs>
         <marker id={id+'arrow'} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="4" markerHeight="4" orient="auto" markerUnits="strokeWidth">
           <path d="M0 0L8 4L0 8L2 4Z" fill="#ffb35c" />
+        </marker>
+        <marker id={id+'response'} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="4" markerHeight="4" orient="auto">
+          <path d="M0 0L8 4L0 8L2 4Z" fill="#ffa3ad" />
         </marker>
         <marker id={id+'bar'} viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" orient="auto">
           <path d="M4 0V8" stroke="#a7deff" strokeWidth="1.5" />
@@ -65,19 +75,29 @@ export function RehearsalField({ isolate, motion, play, model, frame, selected, 
         {ghost.path && <path d={pathD(ghost.path)} />}
         {ghost.at && <circle data-testid="other-alignment" cx={sx(ghost.at.x)} cy={sy(ghost.at.y)} r={radius + 2} />}
       </g>}
-      {!hidePaths && Object.entries(model.paths).map(([key, path]) => {
+      {!hidePaths && Object.entries(approach ?? model.paths).map(([key, path]) => {
         if (isolate && !isolate.offense.has(key)) return null;
-        const block = play.assignments.some(a => a.kind === 'block' && a.playerId === key);
+        const block = !approach && play.assignments.some(a => a.kind === 'block' && a.playerId === key);
         const focus = selected === key;
-        const marker = block ? 'bar' : focus ? 'arrow' : undefined;
-        return <path key={key} d={pathD(path)} fill="none" stroke={focus ? '#ffad54' : block ? '#a7deff' : '#d6f2ff'}
+        const marker = block ? 'bar' : focus || approach ? 'arrow' : undefined;
+        return <path key={key} data-motion={approach ? key : undefined} d={pathD(path)} fill="none" stroke={focus || approach ? '#ffad54' : block ? '#a7deff' : '#d6f2ff'}
           markerEnd={marker ? 'url(#'+id+marker+')' : undefined}
-          strokeDasharray={block ? '3.2 2' : undefined} strokeWidth={focus ? 2.3 : 1.35}
+          strokeDasharray={block || approach ? '3.2 2' : undefined} strokeWidth={focus ? 2.3 : 1.35}
           strokeLinecap="round" strokeLinejoin="round" opacity={focus ? 1 : .74} />;
+      })}
+      {!hidePaths && response?.ids.map(key => {
+        if (isolate && !isolate.defense.has(key)) return null;
+        return <path key={key} data-reaction-path={key} d={pathD(response.trails[key])}
+          stroke="#ffa3ad" strokeWidth="1.6" strokeDasharray="4 2" fill="none"
+          markerEnd={'url(#'+id+'response)'} pointerEvents="none" />;
       })}
       {play.defense?.defenders.map(d => {
         if (isolate && !isolate.defense.has(d.id)) return null;
-        const hit = () => pick?.(d.role);
+        // A quiz picks a role. The private coach inspector picks a defender by ID.
+        const technique = !pick && techniques?.find(t => t.id === d.id);
+        const hit = () => pick ? pick(d.role) : inspectDefender?.(d.id);
+        const enabled = !!(pick || inspectDefender);
+        const description = technique ? ' · ' + technique.code + ' · ' + technique.description : '';
         const at = motion.defense[d.id] ?? d.at;
         const stacked = play.defense?.defenders.some(above => {
           if (isolate && !isolate.defense.has(above.id)) return false;
@@ -85,13 +105,18 @@ export function RehearsalField({ isolate, motion, play, model, frame, selected, 
           return higher.y > at.y && higher.y - at.y < 2.4 && Math.abs(higher.x - at.x) < 1.8;
         });
         return <g key={d.id} transform={'translate(' + sx(at.x) + ' ' + sy(at.y) + ')'}
-          role={pick ? 'button' : 'img'} aria-label={'Defender ' + d.role} tabIndex={pick ? 0 : undefined}
-          onClick={hit} onKeyDown={e => enter(e, hit)}>
+          role={enabled ? 'button' : 'img'} aria-label={'Defender ' + d.role + description} tabIndex={enabled ? 0 : undefined}
+          data-defender-id={d.id} data-technique={technique ? technique.code : undefined}
+          onClick={enabled ? hit : undefined} onKeyDown={enabled ? e => enter(e, hit) : undefined}>
+          {technique && <title>{d.role + description}</title>}
           {motion.enabled && !hidePaths && <circle cx={sx(d.at.x)-sx(at.x)} cy={sy(d.at.y)-sy(at.y)}
             r="3.2" stroke="#ff9282" opacity=".5" strokeDasharray="1.4 1.4" fill="none" />}
           <circle r={radius + 3} fill="transparent" stroke={target === d.role ? '#ffb454' : 'none'} strokeWidth="1.6" />
           <path d="M-3.6 -3.6L3.6 3.6M-3.6 3.6L3.6 -3.6" stroke="#ff9282" strokeWidth="2.5" strokeLinecap="round" />
-          <text y={stacked ? 2 : target === d.role ? -10.4 : -8.4} x={stacked ? (d.at.x > 0 ? 15 : -15) : 0} fill="#ffbcaf" fontSize={bounds.close ? 5.4 : 8}>{d.role}</text>
+          <text y={stacked ? 2 : target === d.role ? -10.4 : -8.4} x={stacked ? (d.at.x > 0 ? 15 : -15) : 0}
+            fill={technique ? '#ffdf8c' : '#ffbcaf'} fontSize={technique ? (bounds.close ? 8 : 13) : (bounds.close ? 5.4 : 8)}>
+            {technique ? shortTechniqueCode(technique.code) : d.role}
+          </text>
         </g>;
       })}
       {play.players.map(p => {

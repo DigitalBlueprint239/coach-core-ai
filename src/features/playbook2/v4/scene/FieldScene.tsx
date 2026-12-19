@@ -229,6 +229,14 @@ function mount(container: HTMLElement, current: () => FieldSceneProps) {
       if (frame.pair) canvas.dataset.rep=frame.pair.kind;
       canvas.dataset.time=frame.time.toFixed(3);
       canvas.dataset.view=frame.camera;
+      // Record the positions from this draw, never a requested future frame.
+      const response=frame.model?.preSnap?.reaction;
+      if (frame.time<0 && response?.status==='ready' && frame.motion) {
+        const spots=frame.motion.defense;
+        canvas.dataset.reaction=JSON.stringify(Object.fromEntries(
+          response.ids.filter(id=>!frame.isolate||frame.isolate.defense.has(id)).map(id=>[id,spots[id]]),
+        ));
+      } else if (canvas.dataset.reaction!==undefined) delete canvas.dataset.reaction;
       frame.recordFrame?.(canvas,overlay);
       // Compose during the actual WebGL draw. Keeping every drawing buffer
       // alive for the occasional coaching stop would cost memory on phones.
@@ -330,7 +338,10 @@ function mount(container: HTMLElement, current: () => FieldSceneProps) {
   canvas.addEventListener('dblclick', reset, options);
   canvas.addEventListener('wheel', wheel, { ...options, passive: false });
   canvas.addEventListener('keydown', keydown, options);
-  const observer = new ResizeObserver(request);
+  const observer = new ResizeObserver(() => {
+    // The observer also fires on first subscription, often after the first draw.
+    if (width !== container.clientWidth || height !== container.clientHeight) request();
+  });
   loadAthletes().catch(() => undefined).then(asset => {
     if (disposed) return;
     kit = asset;
@@ -358,13 +369,23 @@ function mount(container: HTMLElement, current: () => FieldSceneProps) {
   };
 }
 
+// Changing the button state after onReady should not draw the entire field
+// a second time. Keep event handlers current even when the image is unchanged.
+export function needsFieldDraw(previous: FieldSceneProps, next: FieldSceneProps) {
+  if (previous.time !== next.time) return true;
+  const keys = Object.keys({ ...previous, ...next }) as (keyof FieldSceneProps)[];
+  return keys.some(key => key !== 'onSelect' && key !== 'onReady' && key !== 'onFailure' &&
+    previous[key] !== next[key]);
+}
+
 export default function FieldScene(props: FieldSceneProps) {
   const container = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   const instance = useRef<ReturnType<typeof mount> | null>(null);
   useLayoutEffect(() => {
+    const previous = latest.current;
     latest.current = props;
-    instance.current?.request();
+    if (previous !== props && needsFieldDraw(previous, props)) instance.current?.request();
   });
   useLayoutEffect(() => {
     if (!container.current) return;

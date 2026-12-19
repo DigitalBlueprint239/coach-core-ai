@@ -71,6 +71,9 @@ function decision(id: string, kind: 'blocking-scheme' | 'conflict-defender', que
 // Relative roles survive a mirror. The protecting staff's call does not install a QB option.
 const nodes: FootballRuleNode[] = [
   seed('defensive-fit@1','fit','allFilmJobs'),
+  // The gap calls have their own pull, insertion and fit rules. These
+  // draft teaching nodes intentionally inherit no Inside Zone decisions.
+  ...['counter-gf@1','power-o@1','lead-iso@1'].map(id=>seed(id,'run-track','gapMotion')),
   seed('inside-zone-give@1', 'read', 'zoneReview', ['inside-zone-blocking@1']),
   seed('inside-zone-blocking@1', 'blocking-scheme', 'zoneReview'),
   decision('inside-zone-edge@1', 'blocking-scheme', 'How do you account for DE-W on this called handoff?', [
@@ -94,7 +97,7 @@ const nodes: FootballRuleNode[] = [
       'cover-4': { primaryKey: 'SAM', windowDefender: 'MIKE' },
     },
   },
-  ...['smash', 'curl-flat', 'mesh', 'four-verticals', 'flood', 'stick'].map(id => seed(id + '@1', 'read', 'installedRead')),
+  ...['smash', 'curl-flat', 'mesh', 'four-verticals', 'flood', 'stick', 'concept-dagger', 'scissors', 'double-post', 'dragon-over'].map(id => seed(id + '@1', 'read', 'installedRead')),
 ];
 
 function freezeTree<T extends object>(value: T): Readonly<T> {

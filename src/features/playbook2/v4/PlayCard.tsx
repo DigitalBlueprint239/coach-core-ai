@@ -5,11 +5,14 @@ import React from 'react';
 import type { PlayDocV4 } from '../../../football-core';
 import { FieldSheetV4 } from './FieldSheetV4';
 import { inspectPlayV4 } from '../../../football-core/checksV4';
+import {staffDrawing} from '../../../football-core/staffDrawing';
 import { coachingRows, protectionGaps } from './coachingSheet';
 import { hotAnswer, pressureLook } from '../../../football-core/pressure';
 import './offense.css';
 import { useInstall } from './useInstall';
 import { PlayStamp } from './PlayStamp';
+import { defensiveLook } from './defensiveLook';
+import { frontName } from '../../../football-core/defense';
 
 export type CardProps = { play: PlayDocV4; teamName: string; draft?: boolean; latestRevision?: number };
 export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, latestRevision }) => {
@@ -34,18 +37,21 @@ export const PlayCard: React.FC<CardProps> = ({ play: source, teamName, draft, l
         <h2 className="pb4-card-title">{play.name}</h2>
         <p className="pb4-card-meta">
           {teamName} · {draft ? 'Unsaved draft' : `Revision ${play.revision}`} · {play.formation.name} · {play.formation.personnel} personnel · strength {play.formation.strength} · {play.ball.hash} hash
-          {adjusted ? ' · ' + pressureLook(play) : play.defense?.coverageId ? ` · vs ${play.defense.coverageId.replace('-', ' ')}` : ''}
+          {adjusted&&!play.defense?.packageId ? ' · '+frontName(play.defense?.frontId)+' · '+pressureLook(play) : play.defense?.coverageId ? ' · vs '+defensiveLook(play) : ''}
         </p>
       </header>
       <div className="pb4-card-status">
-        <strong>{zone ? 'Inside Zone' : 'Staff notes'}</strong>
+        <strong>{zone ? 'Inside Zone' : staffDrawing(play)?'Staff rehearsal only':'Staff notes'}</strong>
         {qb.kind === 'review' && <> · <strong>QB review required</strong> · {qb.reason}</>}
-        {zone && !zone.paused && (play.releases?.length ? ' · Secure the down defender before releasing. Check the backside and perimeter.' : ' · Confirm combo releases, backside and perimeter jobs.')}
+        {zone && !zone.paused && (play.defense?.frontId !== '43-over'||play.defense.packageId
+          ? <> · {zone.warnings[0]}</>
+          : play.releases?.length ? ' · Secure the down defender before releasing. Check the backside and perimeter.' : ' · Confirm combo releases, backside and perimeter jobs.')}
         {protection && <strong> · {protection.title}</strong>}
         {zone?.pendingReleases.map(message => <div key={message}>{message}</div>)}
         {protection?.valid && protection.warnings.map(w=><div key={w}>{w}</div>)}
         {answer ? <div><strong>Hot · </strong>{answer}</div> :
-          (!!play.hot || !!play.defense?.pressureIds?.length) && <div>Hot answer unconfirmed. Check pressure with the QB.</div>}
+          !play.defense?.packageId && (!!play.hot || !!play.defense?.pressureIds?.length) &&
+          <div>Hot answer unconfirmed. Check pressure with the QB.</div>}
         {concerns.filter(f => f.message !== qb.reason).map((f, i) => <div key={i}>{f.message}</div>)}
       </div>
       <FieldSheetV4 play={play} readOrder={qb.orderedIds} zone={zone} readOnly />

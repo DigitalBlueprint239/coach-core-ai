@@ -1,4 +1,5 @@
 import type { PlayDocV4 } from '../../../football-core';
+import { gapKind } from '../../../football-core/gapIdentity';
 import { ZONE_CLOCK } from '../../../football-core/runGame';
 import { NOMINAL_SPEED_YD_PER_S } from '../../../football-core/timelineV4';
 import type { Rehearsal } from '../../../football-core/zoneRehearsal';
@@ -75,6 +76,33 @@ export function breakdown(play: PlayDocV4, model: Rehearsal, selected: string): 
       {title:broken?'Breakup':'Pursuit',view:'broadcast',player,from:f.arrival-.16,to:f.whistle,action:'Inspect finish',cue:model.events.at(-1)!.detail},
     ];
   }
+  const gap=gapKind(play);
+  if (gap) {
+    const role=(name:string)=>play.players.find(p=>p.role===name);
+    const qb=role('QB'),rb=role('RB');
+    const give=model.events.find(e=>e.label==='Handoff');
+    const fit=model.events.find(e=>e.label==='Lead'||e.label==='Kick-out');
+    const finish=model.events.find(e=>e.label==='Wrap'||e.label==='Press');
+    if(!qb||!rb||!give||!fit||!finish||!model.sample(0).ball)return [];
+    const front=play.players.find(p=>model.jobs[p.id]?.target===(gap==='iso'?'MIKE':'DE-S'));
+    const lead=role(model.jobs[rb.id].target??'');
+    const blocker=play.players.find(p=>p.id===selected&&
+      play.defense?.defenders.some(d=>d.role===model.jobs[p.id]?.target));
+    if(!lead||!front)return [];
+    const cuts:Cut[]=[
+      {title:'QB perspective',view:'qb',player:qb.id,from:0,to:give.t,action:'Inspect QB view',cue:model.jobs[qb.id].detail},
+      {title:'Exchange',view:'exchange',player:rb.id,from:0,to:give.t,action:'Inspect handoff',cue:give.detail},
+      {title:fit.label,view:'follow',player:front.id,from:0,to:fit.t,action:'Inspect '+fit.label.toLowerCase(),cue:model.jobs[front.id].detail},
+      {title:finish.label,view:'follow',player:lead.id,from:give.t,to:finish.t,action:'Inspect '+finish.label.toLowerCase(),cue:finish.detail},
+    ];
+    if(blocker&&blocker!==front&&blocker!==lead)cuts.unshift({
+      title:blocker.role+' block',view:'line',player:selected,from:0,to:finish.t,action:'Inspect block',cue:model.jobs[selected].detail,
+    });
+    if(f?.kind==='run')cuts.push({
+      title:'Pursuit',view:'broadcast',player:rb.id,from:finish.t-.12,to:f.whistle,action:'Inspect finish',cue:f.reason,
+    });
+    return cuts;
+  }
   if (!model.zone) return routeCuts(play,model,selected);
   const id = (role: string) => play.players.find(p => p.role === role)?.id;
   const rb = id('RB'), qb = id('QB');
@@ -111,11 +139,22 @@ export function isolate(play: PlayDocV4, model: Rehearsal, id: string, unit: Iso
   const focus = all.find(p => p.id === id);
   if (unit === 'assignment' && focus) {
     offense.add(id);
+    const response=model.preSnap?.reaction;
+    if (response?.status==='ready' && id===response.moverId) {
+      for (const defender of response.ids) defense.add(defender);
+    }
     const f=model.finish;
     if (f && (id===f.qbId || id===f.targetId)) {
       for (const p of all) if (p.id===f.qbId || p.id===f.targetId || p.role==='C') offense.add(p.id);
       if (f.keyId) defense.add(f.keyId);
       if (f.tacklerId) defense.add(f.tacklerId);
+    }
+    if (gapKind(play)&&model.liveMotion&&['QB','RB'].includes(focus.role)) {
+      // A gap runner keys an offensive lead block, not a defensive target.
+      const roles=new Set(['QB','RB','C','FB']);
+      for (const p of all) if (model.jobs[p.id]?.target==='DE-S'||model.jobs[p.id]?.target==='MIKE') roles.add(p.role);
+      for (const p of all) if(roles.has(p.role))offense.add(p.id);
+      for (const d of defenders) if (['DE-S','MIKE'].includes(d.role)) defense.add(d.id);
     }
     const mark = model.jobs[id]?.target;
     if (mark) {

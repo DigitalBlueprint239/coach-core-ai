@@ -40,7 +40,19 @@ function resolveInstall(play: PlayDocV4, key: string, raw: string | null) {
       return commit(answerGate(staff, finding, option));
     },
     reconsider: (nodeId: string) => Object.hasOwn(staff.decisions,nodeId) && commit(setStaffDecision(staff,nodeId)),
-    saveBook: (next: StaffRulebook) => commit(next),
+    saveBook(next: StaffRulebook) {
+      if (next !== staff) return commit(next);
+      // A setter returns the original object for an unchanged choice. Confirm
+      // both snapshots before acknowledging it, without writing or notifying.
+      // A refused gate answer still goes through the stricter commit path.
+      if (damaged) return false;
+      try {
+        // readStored conflates an unavailable browser store with a missing book.
+        if (window.localStorage.getItem(key) !== raw) return false;
+        const original = raw === null ? createStaffRulebook(scope.teamId,scope.jurisdictionId) : JSON.parse(raw);
+        return exportStaffRulebook(next) === exportStaffRulebook(original);
+      } catch { return false; }
+    },
     restore: (json: string) => commit(restoreStaffRulebook(staff,json), true),
     clearDamaged: () => damaged && raw === readStored(key) && writeStored(key, null),
   };
