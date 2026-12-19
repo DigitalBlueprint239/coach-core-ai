@@ -64,7 +64,8 @@ describe('contact and grounding on the shared play clock',()=>{
       const ground=f.ground;
       expect(ground.down).toBeGreaterThan(f.contact);
       expect(f.whistle).toBeGreaterThan(ground.down);
-      expect(model.events.slice(-3).map(e=>e.label)).toEqual(['Contact','Down','Whistle']);
+      const tail=name.includes('counter-trey')?['Contact','Assist','Down','Whistle']:['Contact','Down','Whistle'];
+      expect(model.events.slice(-tail.length).map(e=>e.label)).toEqual(tail);
       expect(groundPhase(f,f.contact).drop).toBe(0);
       expect(groundPhase(f,f.whistle).drop).toBe(1);
       let minimum=Infinity,maximum=0,release=0,high=0,low=Infinity;
@@ -97,6 +98,6 @@ describe('contact and grounding on the shared play clock',()=>{
       expect(model.liveMotion!(ground.down)).toEqual(landing);
       falls++;
     }
-    expect([falls,misses]).toEqual([70,8]);
+    expect([falls,misses]).toEqual([114,14]);
   },20000);
 });

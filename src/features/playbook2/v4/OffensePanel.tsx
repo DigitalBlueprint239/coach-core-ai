@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, ChevronDown, GitFork, Route, Shield, ShieldCheck } from 'lucide-react';
 import { COVERAGES } from '../../../football-core/content/defense.43';
+import {confirmLookChange} from './confirmPlayChange';
 import { setDefense } from '../../../football-core/playEditsV4';
 import { inspectPlayV4 } from '../../../football-core/checksV4';
 import type { PlayDocV4 } from '../../../football-core/playDocumentV4';
+import {supportsFrontCoverage} from '../../../football-core/defense';
 import { hotAnswer, lookName, pressureBackers, pressureLook, rushers, setHot, setRotation, shortOptions, togglePressure } from '../../../football-core/pressure';
 import type { CoverageId } from '../../../football-core/types';
 import { ClimbPanel } from './ClimbPanel';
@@ -21,6 +23,7 @@ type Props = {
 };
 
 function DefensePanel({play,onChange}:Props) {
+  const changeLook=(next:PlayDocV4)=>{if(next!==play&&confirmLookChange(play,next))onChange(next);};
   const [pending, draft] = useState<{play:PlayDocV4; threat:string; receiver:string}>();
   const {qb,protection}=inspectPlayV4(play);
   const rush=rushers(play);
@@ -33,26 +36,26 @@ function DefensePanel({play,onChange}:Props) {
   return <section aria-label="Defensive adjustments" className="oc-defense">
     <div className="oc-fields">
       <label>Pre-snap look
-        <select aria-label="Pre-snap look" className="pb2-select" value={d?.coverageId ?? ''} onChange={e=>onChange(setDefense(play,(e.target.value || null) as CoverageId|null))}>
+        <select aria-label="Pre-snap look" disabled={!!d?.packageId} className="pb2-select" value={d?.coverageId ?? ''} onChange={e=>changeLook(setDefense(play,(e.target.value || null) as CoverageId|null))}>
           <option value="">No defense</option>
-          {COVERAGES.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          {COVERAGES.filter(c=>!d||supportsFrontCoverage(d.frontId,c.id)).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </label>
       <label>Post-snap coverage
-        <select aria-label="Post-snap coverage" className="pb2-select" disabled={!d} value={d?.rotation ?? ''} onChange={e=>onChange(setRotation(play,e.target.value as CoverageId || undefined))}>
+        <select aria-label="Post-snap coverage" className="pb2-select" disabled={d?.frontId!=='43-over'||!!d.packageId} value={d?.rotation ?? ''} onChange={e=>changeLook(setRotation(play,e.target.value as CoverageId || undefined))}>
           <option value="">Stay in {d ? lookName(d.coverageId) : 'look'}</option>
           {COVERAGES.filter(c=>c.id!==d?.coverageId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </label>
-      {d && <div><strong>Extra rushers</strong>
+      {d?.frontId==='43-over' && !d.packageId && <div><strong>Extra rushers</strong>
         <div className="oc-rush">{pressureBackers(play).map(lb=>
           <button key={lb.id} type="button" aria-label={'Rush '+lb.role} aria-pressed={!!d.pressureIds?.includes(lb.id)}
-            onClick={()=>onChange(togglePressure(play,lb.id))}>{lb.role}<ArrowUpRight size={13} aria-hidden/></button>)}</div>
+            onClick={()=>changeLook(togglePressure(play,lb.id))}>{lb.role}<ArrowUpRight size={13} aria-hidden/></button>)}</div>
       </div>}
     </div>
     <p>{d ? 'The field shows the alignment before the snap. Confirm rotation and pressure after the snap.' :
       'Choose a pre-snap look to test a coverage change or extra rushers.'}</p>
-    {rush.length>0 && <div className="oc-hot">
+    {rush.length>0 && !d?.packageId && <div className="oc-hot">
       <strong>Hot answer</strong>
       {short.length>0 ? <>
         <p>Choose a short route to check if the rusher comes free. Confirm timing and leverage with your QB.</p>
@@ -86,7 +89,7 @@ export function OffensePanel(props:Props) {
   const choices:Pane[] = run ? ['Climbs'] : ['Routes','Defense','Protection'];
   if (run && !zone.combos.length && !play.releases?.length) return null;
   const answer=hotAnswer(play,qb);
-  const waiting = !run && rushers(play).length>0 && !answer;
+  const waiting = !run && !play.defense?.packageId && rushers(play).length>0 && !answer;
   const summary = run ? (play.releases?.length ?? 0)+' of '+zone.combos.length+' releases set' :
     [pressureLook(play),protection?.title].filter(Boolean).join('  ·  ');
   return <section className="oc-panel" aria-label="Offensive system">

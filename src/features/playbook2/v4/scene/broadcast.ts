@@ -1,3 +1,4 @@
+import { checks, scanYaw } from './fiveGaze';
 import type { Finish } from '../../../../football-core/finishTypes';
 import type { Yards } from '../../../../football-core/types';
 import type { Rehearsal } from '../../../../football-core/zoneRehearsal';
@@ -42,16 +43,18 @@ export function finishBounds(model?:Rehearsal):Yards[] {
 // In first person let the eyes stay on the receiver as the throwing shoulder
 // comes across the body. Looking straight at the near wrist would whip the
 // view sideways on release. Commit only once the passer has made his read.
-export function passerGaze(frame:Frame,eye:Yards,chest:number) {
+export function passerGaze(frame:Pick<Frame,'time'|'model'|'positions'|'motion'|'ball'>,eye:Yards,chest:number) {
   const {model,time}=frame;
   const f=model?.finish;
-  if (!model || !f || f.kind!=='pass' || time<=f.readAt) return chest;
+  const steps=checks(model);
+  const look=steps ? scanYaw(steps,time,eye,chest,frame.positions,frame.motion?.defense??{}) : chest;
+  if (!model || !f || f.kind!=='pass' || time<=f.readAt) return look;
   // Lead crossing receivers to the passing window, then track their run.
   const action=time<f.arrival ? model.sample(f.arrival) : frame;
   const target=f.result==='incomplete' ? action.ball : action.positions[f.targetId];
   if (!target || Math.hypot(target.x-eye.x,target.y-eye.y)<.8) return chest;
-  const delta=Math.atan2(target.x-eye.x,target.y-eye.y)-chest;
-  return chest+Math.atan2(Math.sin(delta),Math.cos(delta))*ease(time,f.readAt,f.release+.04);
+  const delta=Math.atan2(target.x-eye.x,target.y-eye.y)-look;
+  return look+Math.atan2(Math.sin(delta),Math.cos(delta))*ease(time,f.readAt,f.release+.04);
 }
 
 // Lock a lens position around the field for the whole rep. Choose it once
@@ -131,6 +134,53 @@ function clearAngle(model:Rehearsal,f:Finish,preferred:number,tight:boolean) {
   return lens;
 }
 
+// Hold a single picture from snap through the read. Use the primary's
+// alignment, never the eventual catch, to identify the passing surface.
+// Pocket, same-side options, crossers and help share that frame.
+const openings=new WeakMap<Rehearsal,{aspect:number; center:Yards; radius:number}>();
+function readFrame(model:Rehearsal,f:Finish,aspect:number,yaw:number) {
+  const saved=openings.get(model);
+  if(saved?.aspect===aspect)return saved;
+  const start=model.sample(0).positions;
+  const side=Math.sign(start[f.primaryId]?.x)||f.side;
+  const routes=new Set(model.routes.map(r=>r.playerId));
+  const cos=Math.cos(yaw),sin=Math.sin(yaw);
+  const pitch=radians(26),rise=Math.sin(pitch),run=Math.cos(pitch);
+  // Project the feet and helmet onto the camera's four frustum planes.
+  // Leave a border for labels and shoulder width. Each opposing pair of
+  // planes determines the tightest center along that screen direction.
+  const vertical=.84*Math.tan(radians(18)),horizontal=vertical*aspect;
+  let left=-Infinity,right=-Infinity,top=-Infinity,bottom=-Infinity;
+  const include=(p:Yards)=>{
+    const across=p.x*cos+p.y*sin;
+    const near=p.x*sin-p.y*cos;
+    for(const h of [-1,1.15]){
+      const front=near*run+h*rise,up=h*run-near*rise;
+      left=Math.max(left,front-across/horizontal);
+      right=Math.max(right,front+across/horizontal);
+      top=Math.max(top,front+up/vertical);
+      bottom=Math.max(bottom,front-up/vertical);
+    }
+  };
+  // A confirmed progression can cross the formation. Keep both sides
+  // on screen through release, including each intermediate timed check.
+  const steps=checks(model);
+  for(const t of [0,f.readAt/2,f.readAt,f.release,...(steps?.map(step=>step.at)??[])]){
+    for(const [id,p] of Object.entries(model.sample(t).positions)){
+      if(steps||!routes.has(id)||start[id].x*side>=0||p.x*side>=-4)include(p);
+    }
+    for(const [id,p] of Object.entries(model.liveMotion?.(t).defense??{})){
+      if(steps||id===f.keyId||p.x*side>=-2||model.pass?.fits[id]?.task==='middle')include(p);
+    }
+  }
+  const across=(right-left)*horizontal/2,near=(bottom-top)*vertical/(2*rise);
+  const center={x:across*cos+near*sin,y:across*sin-near*cos};
+  const radius=Math.max(21,Math.max(right+left,top+bottom)/2-near*run);
+  const result={aspect,center,radius};
+  openings.set(model,result);
+  return result;
+}
+
 // One continuous shot from the same side through the whistle. Pan on a
 // short, symmetric window of the play clock. This is deterministic on a
 // reverse seek or a dropped frame, and softens the changes in velocity at
@@ -146,7 +196,8 @@ export function broadcast(model:Rehearsal,f:Finish,cursor:number,aspect:number,c
   const bearing=Math.atan2(Math.abs(across),Math.max(.1,landing.y-snap.y));
   const side=run || Math.abs(across)<1 ? f.side : Math.sign(across);
   const lens=clearAngle(model,f,side*(run ? radians(24) : radians(72)-bearing*.59),tight);
-  const pocket={x:snap.x,y:snap.y*(run ? .38 : .48)};
+  const opening=!run&&!closeUp?readFrame(model,f,aspect,lens.yaw):undefined;
+  const pocket=opening?.center??{x:snap.x,y:snap.y*(run ? .38 : .48)};
   const ground=f.ground;
   const fall=ground ? ease(t,f.contact+.04,mix(ground.down,f.whistle,.63)) : 0;
   const read=run ? 1 : ease(t,f.readAt,f.release+.13);
@@ -169,7 +220,7 @@ export function broadcast(model:Rehearsal,f:Finish,cursor:number,aspect:number,c
   const high=Math.sin(Math.PI*flight)**2;
   const follow=ease(t,run ? .42 : f.readAt,f.arrival+(run ? 1.08 : .42));
   const close=ease(t,Math.max(f.arrival-.12,f.contact-.8),Math.max(f.contact+.36,f.arrival+.66));
-  const wide=Math.max(21,26/aspect);
+  const wide=opening?.radius??Math.max(21,26/aspect);
   const chase=Math.max(13,11.5/aspect);
   const finish=tight ? Math.max(5.1,6.5/aspect) : Math.max(8.35,7.8/aspect);
   // Interpolate distance in log space for similar apparent zoom rates

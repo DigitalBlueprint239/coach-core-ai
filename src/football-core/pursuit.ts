@@ -1,7 +1,10 @@
+import {fiveStudyNames} from './fiveStudy';
 import {FIELD_PROFILES, type PlayDocV4} from './playDocumentV4';
+import {isPassRusher} from './passFront';
 import {zoneLock} from './filmZone';
 import {teachingMotion, type TeachingMotion} from './teachingMotion';
 import {positionOnTrack} from './timelineV4';
+import {receiverPath} from './passTarget';
 import {bearing,between,ease,gap,local,mix,turn} from './throwFlight';
 import {groundContact} from './groundContact';
 import type {Finish} from './finishTypes';
@@ -25,10 +28,11 @@ function unit(v:Yards){
 function advance(a:Yards,b:Yards,speed:number){
   return plus(a,cap(diff(b,a),speed*interval));
 }
-function pursue(now:Yards,prev:Yards,destination:Yards,speed:number,accel=17){
+function pursue(now:Yards,prev:Yards,destination:Yards,speed:number,accel=17,carry=false){
   const wanted=cap(diff(destination,now),speed*interval);
   const v=diff(now,prev);
-  return plus(now,cap(plus(v,cap(diff(wanted,v),accel*interval*interval)),speed*interval));
+  const next=plus(v,cap(diff(wanted,v),accel*interval*interval));
+  return plus(now,carry?next:cap(next,speed*interval));
 }
 function pointTurn(from:number,to:number,rate:number){
   const error=turn(from,to,1)-from;
@@ -81,22 +85,9 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
   const initial=base.sample(start),pose=teachingMotion(play,base,start,true);
   const first:Step={at:initial.positions,face:pose.facing,def:pose.defense,look:pose.facingDefense,contacts:pose.contacts};
   const frames=[first];
-  const rush=new Set(defenders.filter(p=>['DE-S','DE-W','NT','DT-S'].includes(p.role)||
-    play.defense?.pressureIds?.includes(p.id)).map(p=>p.id));
+  const rush=new Set(defenders.filter(p=>isPassRusher(play.defense!,p)).map(p=>p.id));
   const routes=new Map(base.routes.map(r=>[r.playerId,r]));
-  // Continue a crossing stem through the window. A curl, hitch, stick or
-  // flat can settle at its landmark. No receiver teleports to a lead point.
-  const afterStem=/slant|drag|go|seam|dig/i.test(base.jobs[id]?.title);
-  function receiver(t:number){
-    if(!track)return first.at[id];
-    const point=positionOnTrack(track,t);
-    if(afterStem&&t>track.endsAt){
-      const v=unit(diff(point,positionOnTrack(track,track.endsAt-.05)));
-      const dt=t-track.endsAt;
-      return clamp(plus(point,v,5.7*dt/(1+.42*dt)));
-    }
-    return clamp(point);
-  }
+  const receiver=track?receiverPath(play,track,base.jobs[id]?.title??'',start):()=>first.at[id];
   const window=receiver(arrival);
   const faceCatch=bearing(window,first.at[qbId]);
   const attackSide=Math.sign(window.x-center)||side;
@@ -123,10 +114,19 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
   // Follow the widest nearby seam, then get vertical off the second step.
   const line=players.filter(p=>/^(LT|LG|C|RG|RT)$/.test(p.role)).map(p=>first.at[p.id]).sort((a,b)=>a.x-b.x);
   const lanes=line.slice(1).map((p,i)=>({x:(line[i].x+p.x)/2,width:p.x-line[i].x}));
-  // With the backside tackle on the end, WILL is free. Grade the lane
-  // against his leverage at the press, not against his later pursuit path.
+  // Judge leverage at the press only. A fired linebacker who met a blocker
+  // is accounted for. A free one (e.g. MIKE against the 5–3) threatens any
+  // lane that would require the back to cross his face, even on a twist.
   const will=run && zoneLock(play) ? defenders.find(d=>d.role==='WILL') : undefined;
-  const penalty=(x:number)=>will?Math.max(0,2.8-Math.abs(first.def[will.id].x-x)):0;
+  const freeFire=run&&play.defense?.packageId ? defenders.find(d=>
+    play.defense?.pressureIds?.includes(d.id)&&!busy.get(d.id)?.some(c=>c.weight>.35)) : undefined;
+  const penalty=(x:number)=>{
+    if(will)return Math.max(0,2.8-Math.abs(first.def[will.id].x-x));
+    if(!freeFire)return 0;
+    const back=first.at[id].x,fit=first.def[freeFire.id].x;
+    const closest=Math.min(Math.max(back,x),Math.max(Math.min(back,x),fit));
+    return Math.max(0,2.8-Math.abs(fit-closest));
+  };
   const cut=lanes.sort((a,b)=>b.width-a.width-.21*(Math.abs(b.x-first.at[id].x)-Math.abs(a.x-first.at[id].x))+
     penalty(a.x)-penalty(b.x))[0].x;
   let tackle=-1;
@@ -138,6 +138,9 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
   // The closest coverage defender drives on the catch. The rest keep
   // outside leverage or depth until a runner declares a direction.
   const firstThreat=nearest(window,support,first.def).id;
+  const freeId=base.pass?.freeLaneId;
+  const crossHot=!!freeId && first.def[freeId].x*window.x<0;
+  const tightCatch = !run && (!freeId||crossHot) && sideline(window)<2.5 && !!fiveStudyNames(play);
   const occupancy=(step:Pick<Step,'at'|'def'>)=>[
     ...players.map(p=>step.at[p.id]),...defenders.map(p=>step.def[p.id]),
   ];
@@ -165,9 +168,10 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
       const key=nearest(old.at[id],support,old.def);
       const relative=diff(old.def[key.id],old.at[id]);
       const leverage=relative.y>0&&relative.y<6?Math.sign(-relative.x)*.32:0;
-      const boundary=sideline(old.at[id])<3?-attackSide*.45:0;
+      // A settled receiver near the boundary tucks inside as he turns.
+      const boundary=sideline(old.at[id])<3?-attackSide*(tightCatch ? .60 : .45):0;
       const yaw=boundary||leverage||-attackSide*.055;
-      const gain=run?1:ease(held,.02,.48);
+      const gain=run?1:tightCatch?ease(held,0,.22):ease(held,.02,.48);
       const lane={x:Math.sin(yaw),y:Math.cos(yaw)};
       const velocity=between(initialDirection,lane,gain);
       const pace=(run?6.4:mix(Math.max(2.6,paceAtCatch),6.65,gain))*slowing;
@@ -277,7 +281,10 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
       const depth=p.deep?2.8:force?1.1:otherSide?.45:.2;
       const lead=Math.min(.46,gap(here,ball)*.047);
       const point=beforeCatch?window:plus(ball,vel,lead/interval);
-      let pivot=local(point,0,lane,depth*supportWidth);
+      // A receiver breaking for the short sideline can leave no space for
+      // outside leverage. Close on the upfield hip with the boundary as help.
+      const boundaryCorner=(base.pass?.freeLaneId||tightCatch)&&force&&!otherSide&&sideline(point)<2.5;
+      let pivot=boundaryCorner?local(point,0,-runnerSide*.35,1.2):local(point,0,lane,depth*supportWidth);
       if(impact&&pair){
         const center=between(pair.runner,pair.defender,.5);
         const radius=gap(here,center);
@@ -288,8 +295,28 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
       const reaction=ease(elapsedRead,-.085,front?.42:.26);
       const check=pair?mix(.26,1,ease(gap(here,ball),1.5,4.6)):1;
       const speed=(front?5.35:p.deep?7.65:7.18)*reaction*slowing*check;
-      const destination=front&&elapsedRead<.62?between(local(original,0,runnerSide*2.1,1.25),pivot,ease(elapsedRead,.24,.62)):pivot;
-      def[k]=clamp(pursue(here,oldest,destination,speed,front?14:18));
+      // A hot throw across the formation leaves a wall of occupied lanes.
+      // Clear the guards behind their sets before taking the pursuit angle.
+      const cross=crossHot&&freeId===k&&elapsedRead>=0;
+      const destination=cross&&here.x*runnerSide<6.1?{x:runnerSide*7,y:-4.0}:
+        front&&elapsedRead<.62?between(local(original,0,runnerSide*2.1,1.25),pivot,ease(elapsedRead,.24,.62)):pivot;
+      // A free linebacker still has forward momentum when the ball leaves.
+      // Decelerate through the release lag, then turn into pursuit.
+      const brake=base.pass?.freeLaneId===k&&elapsedRead<.2;
+      // The flat defender under control can force the runner upfield.
+      // Brake to fit the near hip before driving a settled target outside.
+      const close=crossHot&&tightCatch&&!front&&!force&&collision<0;
+      const pace=close?Math.min(speed,Math.sqrt(9+36*Math.max(0,gap(here,beforeCatch?window:ball)-1.05))):speed;
+      // A five-out zone helper may still be expanding at release. Brake
+      // through the read instead of resetting that momentum on the first
+      // pursuit frame. Contacts and the catch contest remain world-space.
+      const zoneCarry=base.pass?.fits[k]?.reaction&&elapsedRead<.2;
+      // A defender closing from over the top brakes for the catcher's
+      // near hip. An underneath defender can still break on the pass.
+      // Never add speed, and judge the contest only at actual arrival.
+      const capCatch=beforeCatch&&base.pass?.fits[k]?.reaction&&original.y>window.y;
+      const controlled=capCatch?Math.min(pace,Math.sqrt(2.25+28*Math.max(0,gap(here,window)-1.08))):pace;
+      def[k]=clamp(pursue(here,oldest,destination,controlled,front?14:18,!!zoneCarry||brake||close));
     }
 
     const actors=occupancy({at,def});
@@ -303,7 +330,8 @@ export function pursuit(play:PlayDocV4,base:Rehearsal,finish:Finish,start:number
       const reaches=gap(def[contest.id],pursuitLine)<.59&&gap(def[contest.id],ball)<1.12;
       if(reaches||sideline(ball)<=.18){
         finish.result='incomplete';
-        finish.keyId??=contest.id;
+        // A late breakup cannot retroactively set the quarterback’s read.
+        if(!play.read.length)finish.keyId??=contest.id;
         collision=n;dead=n+33;
       }
     }

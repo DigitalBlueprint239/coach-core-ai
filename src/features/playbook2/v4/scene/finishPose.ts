@@ -1,3 +1,4 @@
+import { scanYaw } from './fiveGaze';
 import { Vector3 } from 'three';
 import type { Yards } from '../../../../football-core';
 import type { TeachingMotion } from '../../../../football-core/teachingMotion';
@@ -47,10 +48,17 @@ export function finishCue(id:string,attack:boolean,time:number,positions:Record<
   };
   let eyes=0, pitch=0, watch=0;
   if(qb){
-    const key=motion.defense[finish.keyId ?? ''] ?? positions[primaryId] ?? target;
-    const scan=ease(t,finish.readAt-.14,release-.07);
-    eyes=aimAt(key)*(1-scan)+aimAt(target)*scan;
-    watch=ease(t,.27,.52);
+    if(finish.readSteps?.length){
+      const gaze=scanYaw(finish.readSteps,t,at,facing,positions,motion.defense);
+      const commit=ease(t,finish.readAt,release-.04);
+      eyes=(facing-gaze)*(1-commit)+aimAt(target)*commit;
+      watch=ease(t,.27,.52);
+    }else{
+      const key=motion.defense[finish.keyId ?? ''] ?? positions[primaryId] ?? target;
+      const scan=ease(t,finish.readAt-.14,release-.07);
+      eyes=aimAt(key)*(1-scan)+aimAt(target)*scan;
+      watch=ease(t,.27,.52);
+    }
   } else if(receiver&&pass){
     // Track up through the catch. Bring the eyes back down to the ball as
     // the hands close, then look upfield while the feet run through it.
@@ -94,8 +102,15 @@ export function finishCue(id:string,attack:boolean,time:number,positions:Record<
   const help=assist?windowAt(t,Math.max(contact,assist.arrived-.135),assist.arrived+.015,
     assist.released-.12,assist.released)*(1-ease(gap,1.08,1.34)):0;
   const beltHeight=help?landingBody(finish,t).hip+.26:0;
+  // The runner's pads tip forward of the belt during the fall. A helper
+  // coming from behind follows that lean. A flank fit stays on the near hip.
+  const trail=help&&motion.facing[targetId]!=null?Math.cos(motion.facing[targetId]-facing):0;
+  const beltDepth=.226-.046*Math.max(0,trail);
   const compress=hit*(.075+.068*finalStep-.032*Math.tanh(6*(signal?.lift??0)))+.115*help;
-  const brace=hit*(.26+.09*Math.tanh(6*(signal?.lean??0)))+.24*help;
+  // An upright flank fit keeps the support player's helmet out of the pile.
+  // The rig converts each brace unit to .48 radians of forward lean.
+  const upright=assist?.upright ? ease(t,contact-.28,contact-.03):0;
+  const brace=-.30/.48*upright+hit*(.26+.09*Math.tanh(6*(signal?.lean??0)))+.24*help;
   const landing=(receiver||tackler) && finish.ground && t>contact
     ? landingBody(finish,t) : undefined;
   const opponent=receiver&&tacklerId?motion.defense[tacklerId]:tackler?target:undefined;
@@ -104,7 +119,7 @@ export function finishCue(id:string,attack:boolean,time:number,positions:Record<
     amount:possession*ease(t,contact-.23,contact-.026)*(1-ease(landing?.phase??0,.31,.66)),
   } : undefined;
   return {throwPose,gather,lift,present,entry,landing,qb, receiver, tackler, pass, secure, reach, caught, fromRelease, fromArrival, draw, cock, follow,
-    watch, eyes, pitch, hit, wrap, help, beltHeight, compress, brace, pursuit, finalStep, target,
+    watch, eyes, pitch, hit, wrap, help, upright, beltHeight, beltDepth, compress, brace, pursuit, finalStep, target,
     side:ball.exchangeSide<0?-1:1, spread:tackler?ease(t,contact-.37,contact-.015)*possession:0};
 }
 export type FinishCue=NonNullable<ReturnType<typeof finishCue>>;
@@ -189,12 +204,13 @@ function approachHands({cue:c,aim,elbow,sign,shoulder,football,axis,toLocal}:Rea
     // arms. Stay on the near surface, then yield to the primary pair.
     const belt=toLocal(c.target,c.beltHeight);
     belt.x+=sign*.185;
-    belt.z+=.226;
+    belt.z+=c.beltDepth;
     aim.lerp(belt,c.help);
     // On the carrying side, let the glove travel around the leather as
     // the forearm extends. This is a support fit, never a strip attempt.
     const clearance=aim.clone().sub(football);
-    if(clearance.lengthSq()<.235**2)aim.copy(football).add(clearance.setLength(.235));
+    const margin=.235+.045*c.upright;
+    if(clearance.lengthSq()<margin**2)aim.copy(football).add(clearance.setLength(margin));
     elbow.lerp(V(sign*.92,-.56,.14),c.help);
     return;
   }

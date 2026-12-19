@@ -13,7 +13,7 @@ describe('coaching cues on the actual demo installs', () => {
   it('flags all supported practice looks and orientations as staff drafts', () => {
     for (const flip of [false,true]) {
       const looks = plays.flatMap(call => practiceLooks(call,flip));
-      expect(looks).toHaveLength(39);
+      expect(looks).toHaveLength(64);
       for (const look of looks) expect(look.draft, look.id).toBe(true);
     }
   });

@@ -1,0 +1,29 @@
+.draft-editor dialog.draw-route {
+  width:min(930px,98vw);height:min(96dvh,940px);max-height:100dvh;max-width:100vw;
+  padding:0;border:0;border-radius:14px;background:#fff;color:var(--cc-navy);overflow:auto;
+}
+.draw-route[open]{display:grid;grid-template-rows:auto auto minmax(120px,1fr) auto auto}
+.draw-route::backdrop{background:rgba(0,14,30,.84)}
+.draw-route .draw-title,.draw-route .draw-buttons{display:flex;align-items:center;padding:8px 16px;gap:8px}
+.draw-route .draw-title {justify-content:space-between}
+.draw-route .draw-title h3{font-size:19px;margin:0}
+.draw-route .draw-title button{border:0}
+.draft-editor .draw-route>p,.draw-route .draw-hint{padding:0 16px 10px}
+.draw-route .draw-hint{padding-top:10px;color:#084e4e;background:#e7f6f4;font-weight:650}
+.draft-editor .draw-route .pb4-sheet{width:100%;height:100%;min-height:0;max-height:none;border-radius:0;box-shadow:none}
+.draft-editor .draw-route .pb4-sheet:has(.draw-pad:focus-visible){outline:3px solid #61dfd0;outline-offset:-4px}
+.draw-pad {touch-action:none;cursor:crosshair}
+.draw-buttons button:last-child{margin-left:auto}
+@media(max-width:560px) {
+  .draft-editor dialog.draw-route{width:100%;height:100dvh;border-radius:0}
+  .draw-route .draw-buttons{padding:8px;gap:6px}
+  .draw-route .draw-buttons button{flex:auto;padding:5px;font-size:14px}
+  .draw-buttons svg{display:none}
+}
+@media(max-height:435px) {
+  .draw-route .draw-title,.draw-route .draw-buttons{padding-block:0}
+  .draw-route .draw-hint,.draft-editor .draw-route>p{padding-block:3px;font-size:13px}
+}
+/* A status update must never move the yard grid during a stroke. */
+.draw-route .draw-hint{box-sizing:border-box;height:4.45em;display:flex;align-items:center;overflow-wrap:anywhere;overflow:auto}
+@media(min-width:670px){.draw-route .draw-hint{height:3.15em}}

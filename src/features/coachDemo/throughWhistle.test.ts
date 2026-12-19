@@ -12,7 +12,7 @@ const slant=plays.find(c=>c.id==='slant-flat')!;
 const get=(look:string)=>practiceLooks(slant,false).find(item=>item.id===look)!.play;
 
 describe('live rehearsal from the snap through the whistle',()=>{
-  it('keeps every athlete engaged and the ball continuous on all 78 live combinations',()=>{
+  it('keeps every athlete engaged and the ball continuous on all 128 live combinations',()=>{
     let reps=0,passes=0,breakups=0,runs=0;
     for(const call of plays)for(const flip of [false,true])for(const {play:p,id} of practiceLooks(call,flip)){
       const key=[call.id,id,flip].join(' ');
@@ -85,7 +85,7 @@ describe('live rehearsal from the snap through the whistle',()=>{
       expect(roots(f.arrival),key).toEqual(atControl);
       reps++;
     }
-    expect([reps,passes,runs]).toEqual([78,70,8]);
+    expect([reps,passes,runs]).toEqual([128,104,24]);
     expect(breakups).toBeGreaterThan(0);
     expect(breakups).toBeLessThan(passes);
   },30000);

@@ -5,13 +5,17 @@ import {acknowledge,answer,ask,lesson,needsReview,openRep,reflect} from './train
 import {checkFor,topics} from './lessonTopics';
 import {History} from './Lessons';
 import {PlaybackHelp} from './Oversight';
-import {GameFilm,FilmCredit} from './GameFilm';
+import {GameFilm,FilmCredit,filmAvailable} from './GameFilm';
+import {filmReady} from './filmReadiness';
 import './player.css';
 
 type Shared={day:Day;change:(d:Day)=>void};
 export function Player({day:d,change,moveOn}:Shared&{moveOn?:()=>void}){
-  const a=lesson(d),n=a.edition,q=checkFor(a.rep,a.level);
-  const correct=a.reply===q.correct;
+  const a=lesson(d),n=a.edition,q=checkFor(a.rep,a.level) as ReturnType<typeof checkFor>|undefined;
+  // Practice help is separate from a film answer and cannot unlock the clip or retry.
+  const hasQuestion=!!q?.question?.trim()&&!!q.answers?.length;
+  const paused=!filmReady(a);
+  const correct=a.reply===q?.correct;
   const help=['Can we slow it down?','Can you show me at practice?','Which player should I watch?'];
   const retry=useRef<()=>void>(null);
   const target=useRef<HTMLButtonElement>(null);
@@ -20,7 +24,7 @@ export function Player({day:d,change,moveOn}:Shared&{moveOn?:()=>void}){
   const prompt=<div className="player-prompt">
     <div className="hub-line">
       <small>Assignment {n} · {a.level}</small>
-      {!a.feedback&&<button className="hub-link" onClick={()=>{
+      {!a.feedback&&!paused&&<button className="hub-link" onClick={()=>{
         target.current?.focus({preventScroll:true});
         target.current?.scrollIntoView({block:'center'});
       }}>Answer question <ArrowDown aria-hidden/></button>}
@@ -31,10 +35,23 @@ export function Player({day:d,change,moveOn}:Shared&{moveOn?:()=>void}){
       <div role="status"><button className={a.read?'hub-link dev-done':'hub-primary'}
         aria-disabled={!!a.read} onClick={()=>{if(!a.read)change(acknowledge(d,n));}}>
         {a.read?<><Check aria-hidden/> Coach knows you’ve read this.</>:'I’ve read this'}</button></div>
+    </div>:paused?<div className="player-paused" role="status" aria-label="Film question paused">
+      <h2>{hasQuestion?'Film question paused':'No question yet'}</h2>
+      <p>{hasQuestion
+        ?'This film is unavailable or the question is incomplete. You can still ask for a walkthrough at practice.'
+        :'No question is attached to this assignment yet. Nothing to answer here. Ask Coach Rivera at practice.'}</p>
+      {a.hint&&<blockquote>Coach Rivera · {a.hint}</blockquote>}
     </div>:<>
-      <h2 id="assignment-prompt">{q.question}</h2>
+      <h2 id="assignment-prompt">{q!.question}</h2>
       {a.hint&&<blockquote>Coach Rivera · {a.hint}</blockquote>}
     </>}
+    {paused&&!a.feedback&&<div className="player-paused-record">
+      {a.reply!==undefined&&<p>Your earlier answer is still saved.</p>}
+      {a.question?<p role="status">Coach Rivera can see your question · {a.question}</p>:
+        <button type="button" className="hub-primary" onClick={()=>change(ask(d,n,'Can you show me at practice?'))}>
+          Ask coach for a walkthrough at practice
+        </button>}
+    </div>}
   </div>;
   return <div className="film-grid teaching player-room">
     <GameFilm rep={a.rep} replay={a.moment??a.startAt} learner={{prompt,retry}}
@@ -45,13 +62,13 @@ export function Player({day:d,change,moveOn}:Shared&{moveOn?:()=>void}){
         <p>{a.feedback.includes(topics[a.rep].next)?'Try the same read without a hint. Ask your coach to watch.':topics[a.rep].next}</p>
         {a.field&&<p>Practice observation · {a.field}</p>}
         {a.shared&&<><h3>At home</h3><p>{topics[a.rep].home}</p>{a.discussed&&<small>Family marked this as discussed.</small>}</>}
-        {a.reply!==undefined&&<details>
+        {a.reply!==undefined&&hasQuestion&&q&&<details>
           <summary>Your answer</summary>
           <p>{q.question}</p>
           <strong>{q.answers[a.reply]} · {correct?'Correct':'Review with coach'}</strong>
           <p>{topics[a.rep].why}</p>
         </details>}
-      </div>:<>
+      </div>:!paused&&q&&<>
         <div className="hub-line player-label"><h2>Your answer</h2><small>Visible to Coach Rivera</small></div>
         <div className="hub-answers" role="group" aria-labelledby="assignment-prompt">
           {q.answers.map((text,i)=><button key={text} aria-pressed={a.reply===i}
@@ -99,6 +116,6 @@ export function Player({day:d,change,moveOn}:Shared&{moveOn?:()=>void}){
           {needsReview(a)?'See the coach’s review queue':'See the family question'} <ArrowRight aria-hidden/></button>
       </div>}
     </section>
-    <FilmCredit rep={a.rep} showTeams/>
+    {filmAvailable(a.rep)&&<FilmCredit rep={a.rep} showTeams/>}
   </div>;
 }

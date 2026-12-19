@@ -12,6 +12,10 @@ import { PASS_CONCEPTS } from '../../../../football-core/content/concepts.pass';
 import PlaybookV4Screen from '../PlaybookV4Screen';
 import { flipPlay } from '../../../../football-core/playEditsV4';
 import { newZoneRehearsal } from '../../../../football-core/zoneRehearsal';
+import { setPreSnapMove } from '../../../../football-core/preSnapPath';
+import { practicePlay } from '../../../coachDemo/rehearsal';
+import { plays as examples } from '../../../coachDemo/catalog';
+import { confirmProgression } from '../../../../football-core/checksV4';
 import { PlayCard } from '../PlayCard';
 import { protectionGaps } from '../coachingSheet';
 import { deletePlayV4, loadPlayDocV4, loadPlayDocsV4, savePlayDocV4 } from '../../playStoreV4';
@@ -375,6 +379,34 @@ describe('building a play', () => {
     expect(screen.getByLabelText('Assignment')).toHaveValue('none');
   });
 
+  it('holds both motion editors closed until an in-flight save completes', async () => {
+    await newPlay();
+    await userEvent.click(playerEl(skill.find(p=>p.role==='H')!.id));
+    typeField('Play name','Save before moving');
+    const pending=deferred<{id:string;revision:number}>();
+    vi.mocked(savePlayDocV4).mockReturnValueOnce(pending.promise);
+    await userEvent.click(button('Save play'));
+    expect(button('Motion & shifts')).toBeDisabled();
+    expect(screen.getByLabelText('Pre-snap motion')).toBeDisabled();
+    await act(async()=>pending.resolve({id:'saved-jet',revision:1}));
+    expect(button('Motion & shifts')).toBeEnabled();
+    expect(screen.getByLabelText('Pre-snap motion')).toBeEnabled();
+  });
+
+  it('offers a shift or removal for an on-line receiver and blocks a forced jet selection', async () => {
+    await newPlay();
+    await userEvent.click(playerEl(skill.find(p=>p.role==='X')!.id));
+    const menu=screen.getByLabelText('Pre-snap motion');
+    for(const name of ['Jet','Return','Orbit','Across']) expect(within(menu).getByRole('option',{name})).toBeDisabled();
+    expect(within(menu).getByRole('option',{name:'Shift'})).toBeEnabled();
+    fireEvent.change(menu,{target:{value:'jet'}});
+    expect(menu).toHaveValue('');
+    await userEvent.selectOptions(menu,'shift');
+    expect(menu).toHaveValue('shift');
+    await userEvent.selectOptions(menu,'');
+    expect(menu).toHaveValue('');
+  });
+
   it('blocking, protection and motion are assigned per player and never disturb another player', async () => {
     await newPlay();
     await userEvent.click(playerEl(A));
@@ -382,17 +414,19 @@ describe('building a play', () => {
     await select('Route', 'dig');
     const digPath = routeD(A);
 
-    await userEvent.click(playerEl(B));
+    // H is off the line and can stay in motion through the snap.
+    await userEvent.click(playerEl(skill.find(p=>p.role==='H')!.id));
     await select('Assignment', 'block');
     await select('Block type', 'down');
     await select('Pre-snap motion', 'jet');
     const list = within(screen.getByRole('region', { name: 'Assignments' }));
-    expect(list.getByText(/Block: down; Jet motion/)).toBeInTheDocument();
+    expect(list.getByText(/Jet left .* s before snap, moving at snap\. Block: down/)).toBeInTheDocument();
     await select('Assignment', 'protect');
     await select('Protection', 'slide');
-    expect(list.getByText(/Pass protect: slide; Jet motion/)).toBeInTheDocument();
+    expect(list.getByText(/Jet left .* s before snap, moving at snap\. Pass protect: slide/)).toBeInTheDocument();
     await select('Pre-snap motion', '');
-    expect(list.queryByText(/motion/)).not.toBeInTheDocument();
+    expect(list.queryByText(/Jet|moving at snap|motion/)).not.toBeInTheDocument();
+    expect(list.getByText(/Pass protect: slide/)).toBeInTheDocument();
 
     // A lineman can block; he is not offered motion.
     await userEvent.click(playerEl(LINEMAN));
@@ -756,6 +790,52 @@ describe('organising plays', () => {
 });
 
 describe('playback and checks', () => {
+  it('carries a negative cursor from the editor to rehearsal and back on an installed pass', async () => {
+    const base=practicePlay(examples.find(p=>p.id==='slant-flat')!)!;
+    const y=base.players.find(p=>p.role==='Y')!.id;
+    const z=base.players.find(p=>p.role==='Z')!.id;
+    const moving=setPreSnapMove({...base,name:'Jet right',teamId:'t1'},y,{kind:'jet',width:18,duration:3});
+    seed('jet',confirmProgression(moving,[z,y]));
+    await openStored('Jet right');
+    const snap=playerEl(y).getAttribute('transform');
+    const defenders=()=>[...desk().querySelectorAll('[data-testid="defender"]')].map(el=>el.getAttribute('transform'));
+    const aligned=defenders();
+    expect(aligned).toHaveLength(11);
+    const slider=()=>screen.getByLabelText('Playback position') as HTMLInputElement;
+    expect(slider().min).toBe('-3');
+    fireEvent.change(slider(),{target:{value:'-2.25'}});
+    expect(playerEl(y).getAttribute('transform')).not.toBe(snap);
+    expect(defenders()).toEqual(aligned);
+    fireEvent.click(button('Rehearse'));
+    const rehearsal=screen.getByLabelText('Rehearsal time') as HTMLInputElement;
+    expect(rehearsal.valueAsNumber).toBe(-2.25);
+    fireEvent.change(rehearsal,{target:{value:'-1.5'}});
+    fireEvent.click(button('Close rehearsal'));
+    expect(slider().valueAsNumber).toBe(-1.5);
+    fireEvent.click(button('Go to snap'));
+    expect(playerEl(y).getAttribute('transform')).toBe(snap);
+    fireEvent.change(slider(),{target:{value:'1.25'}});
+    expect(defenders()).not.toEqual(aligned);
+    fireEvent.click(button('Back to start'));
+    expect(slider().valueAsNumber).toBe(-3);
+    expect(button('Undo')).toBeDisabled();
+  });
+
+  it('runs a shift on an empty formation and stops at the snap', async () => {
+    const base=createPlayDocV4('t1',FORMATION,'Empty shift');
+    const back=base.players.find(p=>p.role==='RB')!;
+    seed('shift',setPreSnapMove(base,back.id,{kind:'shift',width:2,duration:1,settle:1}));
+    await openStored('Empty shift');
+    const slider=screen.getByLabelText('Playback position') as HTMLInputElement;
+    expect(slider.min).toBe('-2');
+    expect(slider.max).toBe('0');
+    fireEvent.click(within(desk()).getByRole('button',{name:'Play'}));
+    expect(slider.valueAsNumber).toBe(-2);
+    fireEvent.click(button('Go to snap'));
+    expect(slider.valueAsNumber).toBe(0);
+    expect(within(desk()).getByRole('button',{name:'Play'})).toBeEnabled();
+  });
+
   it('scrubs players along their saved routes without editing the play', async () => {
     seed('b', basePlay('Smash'));
     await openStored('Smash');

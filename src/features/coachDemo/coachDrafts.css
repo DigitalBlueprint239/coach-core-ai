@@ -62,3 +62,13 @@ dialog.draft-editor {
   .draft-head { padding-block:2px }
   .draft-foot { padding-block:4px }
 }
+
+.draft-editor .draft-player-link {display:none}
+.draft-player-panel {min-width:0;scroll-margin-block-start:8px}
+@media(max-width:720px) {
+  .draft-editor .draft-player-link {
+    display:flex;width:100%;background:#e7f6f4;color:#075e5e;border-color:#82b9b5;
+  }
+  .draft-field-help,.draft-player-panel {display:grid;gap:8px}
+  .draft-editor .draft-field-help p {font-size:13px}
+}

@@ -1,0 +1,29 @@
+.draft-editor .draft-formations {min-width:0;padding:0 12px;border:1px solid #c5d6dd;border-radius:10px;background:#f6fbfb;overflow-wrap:anywhere}
+.draft-editor .draft-formations[open] {padding-bottom:12px}
+.draft-editor .draft-formations summary {min-height:44px}
+.draft-formations>div {display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:8px}
+.draft-formations>div label {flex:1 1 175px}
+.draft-formations .draft-concept-block {border-top:1px solid #d3e1e4;padding-top:10px;margin-top:12px}
+.draft-formations .draft-check-inline {display:flex;align-items:center;gap:8px;margin-top:6px;font-size:.9rem}
+.draft-editor .draft-formations section {display:grid;gap:10px;min-width:0;margin-top:8px}
+.draft-editor .draft-formations ul {list-style:none;background:white;border-radius:8px;padding:0;margin:0}
+.draft-editor .draft-formations li {display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;padding:8px}
+.draft-editor .draft-formations li+li {border-top:1px solid #d3e1e4}
+.draft-editor .draft-formations .draft-preview-actions {display:flex;gap:8px;flex-wrap:wrap}
+.draft-editor .draft-formations section button {background:#075e5e;color:white;justify-self:start}
+.draft-editor .draft-formations section button:hover {background:#064c4c}
+.draft-editor .draft-formations section button.draft-cancel {background:white;color:#142539;border:1px solid #7c8998}
+.draft-editor .draft-formations section button.draft-cancel:hover {background:#eef4f6}
+.draft-editor .draft-formations .draft-multi-apply {display:grid;gap:6px;padding:10px;border:1px dashed #8daab3;border-radius:8px;background:#fff}
+.draft-editor .draft-formations .draft-multi-apply li {display:block}
+.draft-editor .draft-formations .draft-multi-apply label {display:flex;align-items:flex-start;gap:8px;cursor:pointer}
+.draft-editor .draft-formations .draft-multi-blocked {color:#5b6b77;font-size:.88rem}
+.draft-editor .draft-formations [role=alert] {color:#8c301b}
+.draft-editor .draft-formations [role=status] {color:#0b5259}
+.draft-editor .draft-formations :is(label,select,input,details,div){min-width:0}
+.draft-editor .draft-formations label.draft-check-inline {display:flex;min-height:44px}
+.draft-editor .draft-formations input[type=checkbox] {width:22px;min-height:22px;flex:none;accent-color:#075e5e}
+.draft-editor .draft-formations .draft-multi-apply label {min-height:44px;align-items:center}
+.draft-editor .draft-formations .draft-multi-apply summary {padding:8px 0}
+.draft-editor .draft-formations .draft-multi-apply ul {margin:6px 0}
+.draft-editor .draft-formations select {text-overflow:ellipsis}

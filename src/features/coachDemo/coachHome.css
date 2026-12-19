@@ -1,5 +1,6 @@
 @media screen{
   .hub .coach-home{display:grid;gap:20px;grid-template-columns:1.35fr 1fr}
+  .hub .coach-home .home-demo-note{grid-column:1/-1;font-size:14px;line-height:1.35;color:var(--cc-navy)}
   .hub .coach-home section{background:white;padding:clamp(18px,2.2vw,30px);border:1px solid var(--line);min-width:0}
   .hub .coach-home h2{font-size:21px;letter-spacing:-.03em;margin:0 0 14px;line-height:1.2}
   .hub .coach-home p{margin:0;line-height:1.45;font-size:16px}
@@ -52,4 +53,12 @@
     .hub .home-list button{gap:7px}
     .hub .home-plan li{font-size:14px}
   }
+}
+
+@media screen{
+  .hub .home-play-queue{margin-bottom:4px}
+  .hub .home-queue-note{font-size:14px;color:var(--muted);margin:0 0 8px;line-height:1.35}
+  .hub .home-list .home-play-next{background:#f2faf9}
+  .hub .home-list .home-play-label{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;min-width:0}
+  .hub .home-list .home-play-label small{font-size:13px;color:var(--muted);font-weight:400}
 }

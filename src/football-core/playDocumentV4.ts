@@ -1,3 +1,4 @@
+import {defensiveCallIssue,type PackageId} from './callRules';
 import {policyKind, validPolicy, type StaffInstallPolicy} from './filmInstall';
 // Canonical play document v4. Pure functions only: no Firebase, no UI.
 // Specification: docs/smart-playbook/SCHEMA_V4.md (the single authoritative description of this contract).
@@ -71,7 +72,7 @@ export type AssignmentV4 =
   | { kind: 'run-track'; playerId: PlayerId; track: RunTrack }
   | { kind: 'block'; playerId: PlayerId; rule: BlockRule }
   | { kind: 'protect'; playerId: PlayerId; rule: ProtectionRule }
-  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId; timing?: MotionTiming }
+  | { kind: 'motion'; playerId: PlayerId; motion: 'jet' | 'orbit' | 'across' | 'return'; endsAtPlayerId?: PlayerId; timing?: MotionTiming; path?: Yards[] }
   | { kind: 'read'; playerId: PlayerId; key: string; rule: string };
 
 export type ProvenanceV4 =
@@ -92,7 +93,17 @@ export type ProvenanceV4 =
 export type UnresolvedAssignment = { source: Record<string, unknown>; reason: string };
 
 export type RoleCue = {side:'offense'|'defense';id:string;en?:string;es?:string};
+// An explicitly called pre-snap response, keyed to players instead of left/right
+// labels. The saved defense still describes all eleven responsibilities at snap.
+export type DefensiveReaction = {
+  kind:'travel'|'bump'|'rock';
+  moverId:PlayerId;
+  defenderId:string;
+  partnerId?:string;
+};
+
 export type PlayDocV4 = {
+  reaction?:DefensiveReaction;
   coachingCues?:RoleCue[];
   schemaVersion: 4;
   teamId: string;
@@ -110,6 +121,8 @@ export type PlayDocV4 = {
   defense?: {
     coverageId?: CoverageId; frontId?: string; alignedBy: string; defenders: DefenderV4[];
     /** Coach's post-snap hypothesis. Saved coordinates are always the pre-snap look. */
+    /** A named staff call. The presnap shell, post-snap rotation and added rushers must match. */
+    packageId?: PackageId;
     rotation?: CoverageId;
     pressureIds?: string[];
   };
@@ -142,8 +155,18 @@ const isText = (v: unknown, max: number): v is string => typeof v === 'string' &
 const isYards = (v: unknown): v is Yards =>
   isObj(v) && [v.x, v.y].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= LIMITS.coordinateYd);
 
+// Offsets are in yards relative to the snap alignment. The first point can
+// equal the last on a return. Successive points must be distinct.
+export function validMotionOffsets(value: unknown): value is Yards[] {
+  if (!Array.isArray(value) || value.length < 2 || value.length > LIMITS.routePoints) return false;
+  for (const [i,p] of value.entries()) {
+    if (!isYards(p) || (i > 0 && Math.hypot(p.x-value[i-1].x,p.y-value[i-1].y) <= .001)) return false;
+  }
+  return value.at(-1).x === 0 && value.at(-1).y === 0;
+}
+
 const OFFENSE_ROLES: ReadonlySet<string> = new Set(['LT', 'LG', 'C', 'RG', 'RT', 'QB', 'RB', 'FB', 'TE', 'X', 'Z', 'H', 'Y', 'F']);
-const DEFENDER_ROLES: ReadonlySet<string> = new Set(['DE-S', 'DT-S', 'NT', 'DE-W', 'SAM', 'MIKE', 'WILL', 'CB-S', 'CB-W', 'SS', 'FS']);
+const DEFENDER_ROLES: ReadonlySet<string> = new Set(['NICKEL','JACK','DT-W','NG-S','NG-W','DE-S', 'DT-S', 'NT', 'DE-W', 'SAM', 'MIKE', 'WILL', 'CB-S', 'CB-W', 'SS', 'FS']);
 const PERSONNEL: ReadonlySet<string> = new Set(['10', '11', '12', '20', '21']);
 const BLOCK_RULES: ReadonlySet<string> = new Set(['unspecified', 'zone-playside', 'zone-backside', 'down', 'pull-kick', 'pull-lead', 'base', 'combo']);
 const PROTECT_RULES: ReadonlySet<string> = new Set(['unspecified', 'slide', 'man', 'big-on-big', 'check-release']);
@@ -176,6 +199,12 @@ function assignmentProblem(a: unknown, ids: ReadonlySet<string>): string | null 
     case 'motion':
       if (!MOTIONS.has(String(a.motion))) return 'motion is not recognised';
       if (a.timing !== undefined && !validMotionTiming(a.timing)) return 'has invalid motion timing relative to the snap';
+      if (a.path !== undefined) {
+        if (!validMotionOffsets(a.path))
+          return 'has an invalid motion path. Use 2–12 distinct successive offsets ending at the snap spot';
+        if (a.endsAtPlayerId !== undefined || (validMotionTiming(a.timing) && a.timing.startsAt < -30))
+          return 'has a conflicting endpoint or starts more than 30 seconds before the snap';
+      }
       return a.endsAtPlayerId === undefined || (typeof a.endsAtPlayerId === 'string' && ids.has(a.endsAtPlayerId)) ? null : 'motion ends at a player that is not in the play';
     case 'read':
       return isText(a.key, LIMITS.readChars) && isText(a.rule, LIMITS.readChars) ? null : 'read is malformed';
@@ -261,6 +290,19 @@ export function validatePlayDocV4(raw: unknown): string[] {
     }
   }
 
+  if (raw.reaction !== undefined) {
+    const r=raw.reaction;
+    if(!isObj(r)||Object.keys(r).some(k=>!['kind','moverId','defenderId','partnerId'].includes(k))||
+      (r.kind!=='travel'&&r.kind!=='bump'&&r.kind!=='rock')||
+      typeof r.moverId!=='string'||!ids.has(r.moverId)||!Array.isArray(raw.assignments)||
+      raw.assignments.filter(a=>isObj(a)&&a.kind==='motion'&&a.playerId===r.moverId).length!==1||
+      !raw.assignments.some(a=>isObj(a)&&a.kind==='motion'&&a.playerId===r.moverId&&
+        validMotionOffsets(a.path)&&validMotionTiming(a.timing))||
+      typeof r.defenderId!=='string'||!defenders.has(r.defenderId)||
+      (r.kind==='travel' ? r.partnerId!==undefined :
+        typeof r.partnerId!=='string'||!defenders.has(r.partnerId)||r.partnerId===r.defenderId))
+      p.push('Check the moving player and the defenders named in the motion response.');
+  }
   if (raw.installPolicy !== undefined) {
     const family = policyKind(raw.concept,raw.install);
     if (!validPolicy(raw.installPolicy,family)) p.push('Invalid coaching options for this play.');
@@ -324,6 +366,10 @@ export function validatePlayDocV4(raw: unknown): string[] {
       (prov.origin === 'migrated' && (prov.fromSchemaVersion === 2 || prov.fromSchemaVersion === 3) && typeof prov.interpretation === 'string' && typeof prov.migration === 'string'));
   if (!provOk) p.push('provenance is missing or malformed.');
 
+  if(!p.length){
+    const callIssue=defensiveCallIssue(raw as unknown as PlayDocV4);
+    if(callIssue)p.push(callIssue);
+  }
   if (p.length === 0 && playBytes(raw) > LIMITS.bytes) p.push(`Play is larger than ${LIMITS.bytes} bytes.`);
   return p;
 }

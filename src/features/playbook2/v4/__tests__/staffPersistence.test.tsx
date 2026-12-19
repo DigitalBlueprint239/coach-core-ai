@@ -8,6 +8,8 @@ import { importDraft, readDraft, saveDraft } from '../../../coachDemo/coachDraft
 import { plays } from '../../../coachDemo/catalog';
 import { practicePlay } from '../../../coachDemo/rehearsal';
 import { setPlayVariation } from '../../../../football-core/installCheck';
+import { starter } from '../../../../football-core/filmInstall';
+import { setFilmPolicy } from '../../../../football-core/staffRulebook';
 import { flipPlay, setBall, setMotion } from '../../../../football-core/playEditsV4';
 import { setJerseyNumber, setMotionTiming, setJurisdiction } from '../../../../football-core/profileEdits';
 import { newZoneRehearsal } from '../../../../football-core/zoneRehearsal';
@@ -31,6 +33,48 @@ afterEach(() => {
 });
 
 describe('Staff Rulebook in this browser', () => {
+  it('skips storage and notifications for unchanged calls and writes exactly once per change', () => {
+    const open = () => readInstall(play,'coach');
+    const writes = vi.spyOn(Storage.prototype,'setItem');
+    const events = vi.spyOn(window,'dispatchEvent');
+    const save = (index?: number) => {
+      const book = open();
+      const policy = index === undefined ? undefined : starter('lead',index);
+      expect(book.saveBook(setFilmPolicy(book.staff,'lead',policy))).toBe(true);
+    };
+    save();
+    expect(localStorage.getItem(key)).toBeNull();
+    save(0);
+    save(0);
+    expect(open().staff.version).toBe(2);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledTimes(1);
+    save(1);
+    save();
+    save();
+    expect(open().staff.version).toBe(4);
+    expect(writes).toHaveBeenCalledTimes(3);
+    expect(events).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not mistake stale, mutated, damaged or unreadable books for successful no-ops', () => {
+    const open = () => readInstall(play,'coach');
+    const stale = open();
+    const policy = starter('lead',0);
+    expect(stale.saveBook(setFilmPolicy(stale.staff,'lead',policy))).toBe(true);
+    expect(stale.saveBook(setFilmPolicy(stale.staff,'lead'))).toBe(false);
+    const changed = open();
+    changed.staff.filmPolicies!.lead = starter('lead',1);
+    expect(changed.saveBook(changed.staff)).toBe(false);
+    expect(open().staff.filmPolicies?.lead).toEqual(policy);
+    localStorage.setItem(key,'broken');
+    const damaged = open();
+    expect(damaged.saveBook(damaged.staff)).toBe(false);
+    vi.spyOn(Storage.prototype,'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    const blocked = open();
+    expect(blocked.saveBook(blocked.staff)).toBe(false);
+  });
+
   it('reopens a released rep for just this account, team and competition, then reopens a question', () => {
     const open = () => readInstall(play,'coach');
     for (const id of ['center-to-mike','backside-tackle-to-will','unblocked-by-design']) {

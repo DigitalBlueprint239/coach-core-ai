@@ -9,6 +9,7 @@ export function gapExample(kind:'counter'|'power'|'lead', c:Record<string,string
   const warn=(msg:string)=>walk.warnings.push(msg);
   // Every fork is explicit. Empty choices show only a draft rehearsal.
   const fit=c.def_single_high_run_fit;
+  const resolvedFit=['uniform_box_force','split_counter_spill_vs_lead_lever','uniform_spill_overlap'].includes(fit);
   const split=fit==='split_counter_spill_vs_lead_lever';
   const spill=fit==='uniform_spill_overlap'||(split&&!lead);
   const answer=c.gap_edge_spill_response;
@@ -18,8 +19,8 @@ export function gapExample(kind:'counter'|'power'|'lead', c:Record<string,string
   const switchPull=!lead&&backside==='center_pull_switch_vs_over';
   const hingeOnly=power||backside==='c_back_lt_weak_b_flag_edge';
   const travel=!lead&&c.mirror_puller_convention==='traveling_puller_athlete';
-  if(!['uniform_box_force','split_counter_spill_vs_lead_lever','uniform_spill_overlap'].includes(fit))
-    warn('Coach Choice Needed · Confirm the single-high run fit.');
+  if(!resolvedFit)
+    warn('Coach Choice Needed · Confirm the single-high run fit. Variation stays held until the staff technique is selected.');
   if(counter&&!['log_and_bounce','stay_tight_inside'].includes(answer))
     warn('Coach Choice Needed · What is the answer to a spill?');
   if(power&&!['strict_inside_insert_by_rule','allow_outside_bend_if_lb_sealed'].includes(c.power_edge_pressure_override))
@@ -133,7 +134,14 @@ export function gapExample(kind:'counter'|'power'|'lead', c:Record<string,string
     switchPull||lead?-1.94:-.98,1.45,'Anchor weak A');
   dl('D-DT-R','T',2.13,lead?2.61:power?1.98:1.59,1.23,lead?2.8:power?2.12:1.52,2.17,'Squeeze down blocks');
   const edgeX=power?5.33:spill?4.61:6.28;
-  if(lead)dl('D-DE-R','DE',4,spill?3.24:3.98,1,4.32,2.36,spill?'Squeeze the edge':'Box the edge');
+  const lever=lead&&split;
+  const leadUnresolved=lead&&!resolvedFit;
+  if(leadUnresolved){
+    add('D-DE-R','DE','Coach Choice Needed','Near blocker',
+      'Hold base alignment until the Lead fit is selected.','The line commits to the down block.',
+      'Confirm Box, Lever or Spill with the coach.','Wait for the staff fit call.',
+      [[0,4,.78],[1.53,4,.78],[end,4,.78]]);
+  }else if(lead)dl('D-DE-R','DE',4,spill?3.24:3.98,1,4.32,2.36,spill?'Squeeze the edge':'Box the edge');
   else add('D-DE-R','DE',power?'Edge pressure':spill?'Spill the kick':'Box the kick','Tight end and puller',
     power?'Rush outside the tight end.':'Read the down step.',
     power?'The puller turns up.':'The puller arrives.',
@@ -141,28 +149,72 @@ export function gapExample(kind:'counter'|'power'|'lead', c:Record<string,string
     power&&!bend?'Chase the mesh from behind.':'Maintain the edge fit.',
     power?[[0,5.44,.83],[1.57,edgeX,.28],[end,bend?5.87:2.44,bend?1.22:-.4]]:
       [[0,5.58,.82],[.98,edgeX,.8],[1.9,spill&&!bounce?5.71:edgeX,.91],[end,bounce?edgeX-.62:6.74,2.01]]);
-  const lever=lead&&split;
-  add('D-LB-R','LB',lever?'Inside lever':spill?'Spill and replace':'Fill the front side',
-    lead?'Fullback':'Near guard to puller','Step downhill.',lead?'The fullback inserts.':'The pull crosses the center.',
-    lever?'Meet the fullback before the safety can help.':spill?'Force the runner to your overlap.':'Close downhill on the crease.',
-    'Keep the runner in the fit.',[[0,2.89,4.74],[1.42,lead?1.9:3.45,lead?2.38:3.12],
-      [end,lead?2.44:3.69,4.56]],spill?'D-LB-L':undefined);
-  add('D-LB-L','W',spill?'Overlap the spill':'Scrape for cutback','Backside guard and back',
-    'Read across the backfield.','The back commits to the run.',
-    spill?'Work over the top of the fit.':'Stay inside the runner.',
-    'Close down the near hip.',[[0,-3.25,4.43],[1.6,-.18,4.62],[end,finishX-.85,gain+(counter&&!bounce?1.28:.38)]]);
-  if(lead)add('D-LB-M','M',lever?'Spill the insert':'Fit inside-out','Fullback track','Stay square to the insert.',
-    'The ball declares.','Scrape behind the plug.','Close the cutback.',
-    [[0,-.6,4.8],[1.58,-.34,3.17],[end,.25,4.19]]);
+  add('D-LB-R','LB',
+    leadUnresolved?'Coach Choice Needed':lever?'Inside lever':spill?'Spill and replace':'Fill the front side',
+    lead?'Fullback':'Near guard to puller',
+    leadUnresolved?'Hold base alignment until the Lead fit is selected.':lever?'Attack the fullback’s inside hip.':'Step downhill.',
+    lead?'The fullback inserts.':'The pull crosses the center.',
+    leadUnresolved?'Confirm Box, Lever or Spill with the coach.':
+      lever?'Hold inside leverage on the plug and force the ball to outside help.':
+      spill?'Force the runner to your overlap.':'Close downhill on the crease.',
+    leadUnresolved?'Wait for the staff fit call.':'Keep the runner in the fit.',
+    leadUnresolved?[[0,2.89,4.74],[1.42,2.89,4.74],[end,2.89,4.74]]:
+      lever?[[0,2.89,4.74],[1.42,1.58,2.55],[1.8,1.72,2.92],[end,2.15,4.72]]:
+      [[0,2.89,4.74],[1.42,lead?1.9:3.45,lead?2.38:3.12],[end,lead?2.44:3.69,4.56]],
+    lever?'D-S':spill?'D-LB-L':undefined);
+  if(leadUnresolved){
+    add('D-LB-L','W','Coach Choice Needed','Backside guard and back',
+      'Hold base alignment until the Lead fit is selected.','The back commits to the run.',
+      'Confirm Box, Lever or Spill with the coach.','Wait for the staff fit call.',
+      [[0,-3.25,4.43],[1.53,-3.25,4.43],[end,-3.25,4.43]]);
+  }else{
+    add('D-LB-L','W',spill?'Overlap the spill':'Scrape for cutback','Backside guard and back',
+      'Read across the backfield.','The back commits to the run.',
+      spill?'Work over the top of the fit.':'Stay inside the runner.',
+      'Close down the near hip.',[[0,-3.25,4.43],[1.6,-.18,4.62],[end,finishX-.85,gain+(counter&&!bounce?1.28:.38)]]);
+  }
+  if(lead)add('D-LB-M','M',
+    leadUnresolved?'Coach Choice Needed':lever?'Scrape behind inside lever':spill?'Plug inside the spill':'Fit inside-out',
+    'Fullback track',
+    leadUnresolved?'Hold base alignment until the Lead fit is selected.':
+      lever?'Read the fullback insert and stay square behind inside lever.':'Stay square to the insert.',
+    'The ball declares.',
+    leadUnresolved?'Confirm Box, Lever or Spill with the coach.':
+      lever?'Scrape over the top behind D-LB-R to close the crease and cutback.':
+      spill?'Plug the inside crease while the edge spills outside.':'Stay square inside the fullback and close cutback.',
+    leadUnresolved?'Wait for the staff fit call.':'Close the cutback.',
+    leadUnresolved?[[0,-.6,4.8],[1.58,-.6,4.8],[end,-.6,4.8]]:
+      lever?[[0,-.6,4.8],[1.53,.12,3.72],[1.8,.28,3.92],[end,.72,5.25]]:
+      [[0,-.6,4.8],[1.58,-.34,3.17],[end,.25,4.19]],
+    lever?'D-LB-R':undefined);
   const support=(id:string,label:string,x:number,y:number,fx:number,fy:number,job:string)=>
     add(id,label,job,'Receiver release to ball','Hold leverage.','The back clears the mesh.',
       'Take an inside-out pursuit angle.','Stay on the runner’s near hip.',
       [[0,x,y],[1.1,x*.94,y-.57],[end,fx,fy]]);
   if(counter||power)support(counter?'D-SS':'D-OVH-L','SS',-8,8,-1.65,6.68,'Hold cutback support');
-  support(counter?'D-S2':power?'D-OVH-R':'D-S','S',8,8.4,finishX+1.22,gain+.44,
-    lever?'Outside lever':spill?'Close the bounce':'Fit the alley');
-  support(power?'D-DB-02':'D-FS','FS',0,14,spill?finishX:finishX-.45,gain+(spill?2.29:2.73),
-    spill?'Clean up the spill':'Cap the middle');
+  if(lead&&lever){
+    add('D-S','S','Outside lever','Fullback insert and play-side edge',
+      'Trigger downhill with outside leverage.','D-LB-R holds inside lever on the plug.',
+      'Cap the outside hip and force any bounce back inside.','Keep the runner inside your outside shoulder.',
+      [[0,8,8.4],[1.1,6.45,6.35],[1.53,5.65,5.35],[1.8,5.15,4.85],[end,finishX+2.35,gain-.35]],'D-LB-R');
+  }else if(leadUnresolved){
+    add('D-S','S','Coach Choice Needed','Receiver release to ball',
+      'Hold base alignment until the Lead fit is selected.','The back clears the mesh.',
+      'Confirm Box, Lever or Spill with the coach.','Wait for the staff fit call.',
+      [[0,8,8.4],[1.53,8,8.4],[end,8,8.4]]);
+  }else{
+    support(counter?'D-S2':power?'D-OVH-R':'D-S','S',8,8.4,finishX+1.22,gain+.44,
+      spill?'Close the bounce':'Fit the alley');
+  }
+  if(leadUnresolved){
+    add('D-FS','FS','Coach Choice Needed','Receiver release to ball',
+      'Hold base alignment until the Lead fit is selected.','The back clears the mesh.',
+      'Confirm Box, Lever or Spill with the coach.','Wait for the staff fit call.',
+      [[0,0,14],[1.53,0,14],[end,0,14]]);
+  }else{
+    support(power?'D-DB-02':'D-FS','FS',0,14,spill?finishX:finishX-.45,gain+(spill?2.29:2.73),
+      spill?'Clean up the spill':'Cap the middle');
+  }
   support(power?'D-DB-01':'D-CB-L','CB',-15,6.2,power?-13.55:-6.41,7.2,'Protect the reverse');
   support(power?'D-DB-03':'D-CB-R','C',15,6.45,counter?12.11:13.26,7.19,'Play outside-in');
 

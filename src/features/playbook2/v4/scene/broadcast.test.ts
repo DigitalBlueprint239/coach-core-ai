@@ -4,6 +4,12 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { plays } from '../../../coachDemo/catalog';
 import { practiceLooks, practicePlay } from '../../../coachDemo/rehearsal';
 import { resolveLivePlay } from '../../../../football-core/livePlay';
+import { confirmProgression } from '../../../../football-core/checksV4';
+import { SPREAD_FORMATIONS } from '../../../../football-core/content/formations.spread';
+import { installPass } from '../../../../football-core/passInstall';
+import { createPlayDocV4 } from '../../../../football-core/playDocumentV4';
+import { flipPlay, setBall, setDefense, setRouteDepth } from '../../../../football-core/playEditsV4';
+import { applyProtection } from '../../../../football-core/protection';
 import { local } from '../../../../football-core/throwFlight';
 import type { Yards } from '../../../../football-core/types';
 import { preset, world, type Frame } from './space';
@@ -39,6 +45,41 @@ function extent(frame: Frame, aspect: number) {
 }
 
 describe('full-play cameras', () => {
+  it.each([
+    ['scissors','doubles',['Z','Y']],
+    ['double-post','trips-right',['Z','H','Y']],
+    ['dragon-over','trey-right',['TE','H','Z']],
+  ] as const)('keeps the %s read, its help and the QB on screen through release', (call,formation,receivers)=>{
+    const base=createPlayDocV4('camera',SPREAD_FORMATIONS.find(p=>p.id===formation)!);
+    for(const coverage of ['cover-2','cover-3'] as const)for(const hash of ['left','middle','right'] as const){
+      const play=installPass(setBall(setDefense(base,coverage),hash),call);
+      const id=(role:string)=>play.players.find(p=>p.role===role)!.id;
+      const stock=applyProtection(play,{kind:'half-slide',side:'right'});
+      // Reproduce the saved, flipped 20-yard post that lost both reads.
+      const reps=[stock];
+      if(call==='scissors')reps.push(confirmProgression(setRouteDepth(stock,id('Z'),20),['Z','Y','H','X'].map(id)));
+      for(const rep of reps)for(const p of [rep,flipPlay(rep)]){
+        const {at,finish:f}=rehearsal(p);
+        const reason=[coverage,hash,p.formation.strength,rep===stock?'stock':'edited'].join('/');
+        expect(f?.kind,reason).toBe('pass');
+        for(const aspect of [.53,1.46,2.2]){
+          const reading=preset(at(f.readAt),aspect);
+          expect(reading).toEqual(preset(at(0),aspect));
+          for(const t of [0,f.readAt,f.release]){
+            const frame=at(t),project=extent(frame,aspect);
+            const actors=['QB',...receivers].map(role=>frame.positions[id(role)]);
+            for(const d of p.defense!.defenders){
+              if(d.id===f.keyId||['CB-S','SAM','SS','MIKE'].includes(d.role))actors.push(frame.motion!.defense[d.id]);
+            }
+            for(const q of actors)expect(Math.max(project(q,0),project(q,2.1)),reason).toBeLessThan(.97);
+          }
+          preset(at(f.whistle),aspect);
+          expect(preset(at(f.readAt),aspect)).toEqual(reading);
+        }
+      }
+    }
+  });
+
   it('frames the pocket, flight, catch and closing defender in both directions against each look', () => {
     for (const call of plays) for (const mirror of [false, true]) for (const { play, id } of practiceLooks(call, mirror)) {
       const { at, finish: f } = rehearsal(play);

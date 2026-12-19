@@ -81,7 +81,7 @@ describe('V4 active field', () => {
 
   it.each(['hs-11@1','ncaa-11@1'])('T-11 preserves full routes and holds an impossible Trips flat on %s', fieldId => {
     for (const call of PASS_INSTALLS) {
-      const formation = SPREAD_FORMATIONS.find(f => f.id === (call.formation === 'trips' ? 'trips-right' : 'doubles'))!;
+      const formation = SPREAD_FORMATIONS.find(f => f.id === (call.formation === 'trips' ? 'trips-right' : call.formation === 'trey' ? 'trey-right' : 'doubles'))!;
       const play = setDefense(refitFieldGeometry(createPlayDocV4('demo',formation,call.name),fieldId), 'cover-3');
       for (const side of [play,flipPlay(play)]) {
         const middle = installPass(side,call.id);

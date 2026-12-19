@@ -6,6 +6,7 @@
 .pb4 .pb4-tools { flex-wrap:wrap; }
 .pb4-stamp { font-size:9pt; padding-block:5pt; border-top:1px solid currentColor; margin-top:6pt; overflow-wrap:anywhere; break-inside:avoid; }
 @media print {
+  html:has(.pb4-print),body:has(.pb4-print) { background:#fff!important; }
   .pb4-print-actions { display:none!important; }
   .pb4-print { font-family:Arial, Helvetica, sans-serif; }
   .pb4-print .pb4-card-title { letter-spacing:-.02em; }

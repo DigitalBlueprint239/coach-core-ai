@@ -1,0 +1,31 @@
+.hub>main .pb-library .saved-plays{margin:0 0 12px;border:1px solid #9ccaca;border-left:4px solid #087275;border-radius:10px;background:#f1f9f8;color:#123e4a;overflow-wrap:anywhere;container-type:inline-size}
+.hub>main .saved-plays>summary{padding:12px 16px;color:#074e55;font-weight:750;cursor:pointer}
+.hub>main .saved-plays>summary span{font-weight:550;color:#345564;margin-left:12px}
+.hub>main .saved-content{padding:0 16px 16px}
+.hub>main .saved-content .saved-choices{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(150px,32%)}
+.hub>main .saved-content label{display:grid;min-width:0;font-size:14px;font-weight:650;gap:5px}
+.hub>main .saved-content select{min-width:0;width:100%;min-height:44px;background:white;border:1px solid #66868a;padding:6px;border-radius:7px;font-size:16px;color:#143342}
+.hub>main .saved-content p,.hub>main .saved-content small{display:block;margin:7px 0;color:#345564;font-size:14px;line-height:1.5}
+.hub>main .saved-content .saved-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hub>main .saved-content .saved-actions button{min-height:44px;border:1px solid #5b8488;background:white;color:#123e4a}
+.hub>main .saved-content .saved-actions button:is(.saved-add,:hover){background:#095955;color:white;border-color:#095955}
+.hub>main .saved-content .saved-diff{border-block:1px solid #b1cdce;padding-bottom:0}
+.hub>main .saved-content .saved-diff>div{margin:0 0 10px;font-size:15px}
+.hub>main .saved-content .saved-diff summary{cursor:pointer;color:#05565a}
+@container(max-width:450px){
+  .hub>main .saved-content .saved-choices{grid-template-columns:minmax(0,1fr)}
+  .hub>main .saved-content .saved-actions button{width:100%;justify-content:center}
+  .hub>main .saved-plays>summary span{display:block;margin:5px 0 0}
+}
+.hub>main .saved-content .saved-actions+.saved-diff{margin-top:12px;border-bottom:0}
+.hub>main .saved-content ul{padding-left:20px;margin:8px 0;font-size:15px}
+.hub>main .saved-content .saved-jobs dl{display:block;margin:0;font-size:15px}
+.hub>main .saved-content .saved-jobs dt{font-weight:700}
+.hub>main .saved-content .saved-jobs dd{margin:4px 0 12px;line-height:1.5}
+
+.hub .saved-shelf {display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:8px}
+.hub .saved-shelf .saved-plays {flex:1 1 350px;min-width:0}
+.hub .saved-shelf .saved-plays[open] {flex-basis:100%}
+.hub>main .saved-shelf .saved-print {min-height:44px;margin-bottom:8px;color:#074e55;border-color:#9ccaca}
+.hub .saved-shelf .demo-batch-print {scroll-margin-top:12px}
+.hub .saved-shelf .demo-batch-print>summary:focus {outline:3px solid #086885;outline-offset:3px}

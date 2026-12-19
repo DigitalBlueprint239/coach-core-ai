@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { COVERAGES } from '../content/defense.43';
 import { SPREAD_FORMATIONS } from '../content/formations.spread';
 import { confirmProgression, inspectPlayV4 } from '../checksV4';
+import { resolveLivePlay } from '../livePlay';
 import { passDecision } from '../passDecision';
 import { PASS_INSTALLS, installPass } from '../passInstall';
 import { createPlayDocV4, type PlayDocV4 } from '../playDocumentV4';
@@ -16,7 +17,7 @@ import { resolveRehearsal } from '../zoneRehearsal';
 
 function example(call: string, coverage: CoverageId = 'cover-3') {
   const formation = PASS_INSTALLS.find(p => p.id === call)!.formation;
-  const set = SPREAD_FORMATIONS.find(f => f.id === (formation === 'trips' ? 'trips-right' : 'doubles'))!;
+  const set = SPREAD_FORMATIONS.find(f => f.id === (formation === 'trips' ? 'trips-right' : formation === 'trey' ? 'trey-right' : 'doubles'))!;
   const draft = createPlayDocV4('example', set);
   return applyProtection(installPass(setDefense(draft, coverage), call), { kind: 'half-slide', side: 'right' });
 }
@@ -29,13 +30,29 @@ describe('quarterback read before the throw', () => {
       const p = example(call.id, id);
       const original = JSON.stringify(p);
       const model = resolveRehearsal(p);
+      if(call.formation==='trey'&&id!=='cover-2'&&id!=='cover-3'){
+        expect(passDecision(p,model)).toBeUndefined();
+        expect(decide(flipPlay(p))).toBeUndefined();
+        continue;
+      }
       const choice = passDecision(p, model)!;
       expect(choice, id).toBeDefined();
       expect(choice.readAt).toBeGreaterThanOrEqual(model.pass!.plant);
       expect(choice.release).toBeGreaterThan(choice.readAt);
       expect(choice.arrival).toBeGreaterThan(choice.release);
       const track = model.routes.find(r => r.playerId === choice.targetId)!;
-      expect(choice.aim).toEqual(positionOnTrack(track, choice.arrival));
+      const live = resolveLivePlay(p);
+      const actual = live.sample(choice.arrival).positions[choice.targetId];
+      expect(choice.aim.x).toBeCloseTo(actual.x, 9);
+      expect(choice.aim.y).toBeCloseTo(actual.y, 9);
+      if ((call.id === 'slant-flat'||call.id==='dragon-over') && model.jobs[track.playerId].title === 'Slant' && choice.arrival > track.endsAt) {
+        // Lead a crossing receiver beyond the drawn stem in the break direction.
+        const end = positionOnTrack(track, track.endsAt);
+        expect(Math.abs(choice.aim.x)).toBeLessThan(Math.abs(end.x));
+        expect(choice.aim.y).toBeGreaterThan(end.y);
+      } else {
+        expect(choice.aim).toEqual(positionOnTrack(track, choice.arrival));
+      }
       expect(model.routes.some(r => r.playerId === choice.primaryId)).toBe(true);
       expect(p.defense!.defenders.some(d => d.id === choice.keyId)).toBe(true);
       const mirror = decide(flipPlay(p))!;

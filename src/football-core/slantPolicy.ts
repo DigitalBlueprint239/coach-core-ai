@@ -14,6 +14,7 @@ const six = 'six_man_half_slide_check_release';
 const full = 'full_slide_no_rb_checkdown';
 
 export function slantPlan(play: PlayDocV4) {
+  if(play.defense&&(play.defense.frontId!=='43-over'||play.defense.packageId))return;
   if (play.install?.id !== 'slant-flat' || play.concept?.family !== 'pass' || play.read.length) return;
   const variant = filmChoice(play,'sf_concept_variant');
   const protection = filmChoice(play,'sf_protection_package');

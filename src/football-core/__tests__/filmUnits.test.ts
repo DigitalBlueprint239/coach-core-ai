@@ -4,6 +4,7 @@ import { filmUnit, type UnitKind, type UnitModel } from '../filmUnits';
 import { twoEachSide } from '../filmUnitPunt';
 
 const staff={
+  jurisdictionId:'nfhs-11@2026',
   gap_edge_spill_response:'log_and_bounce',
   power_edge_pressure_override:'strict_inside_insert_by_rule',
   backside_gap_protection_rule:'c_back_lt_weak_b_flag_edge',

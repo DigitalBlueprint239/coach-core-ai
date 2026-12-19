@@ -36,7 +36,8 @@ function context(id:string) {
 }
 const installs:Play[]=SPREAD_FORMATIONS.filter(f=>['doubles','trips-right'].includes(f.id)).flatMap(f=>{
   const { choices }=passOptions(createPlayDocV4('local',f));
-  return choices.map(({call,routes,receivers})=>({
+  // Preserve existing studies, their formation, references and search identity.
+  return choices.filter(({call})=>!additions.some(row=>row.id===call.id)).map(({call,routes,receivers})=>({
     id:call.id,name:call.name,formationId:f.id,family:'Pass',aliases:tags[call.id]??[],...context(call.id),
     routes:routes.map((route,i)=>{
       const {role,at}=receivers[i];

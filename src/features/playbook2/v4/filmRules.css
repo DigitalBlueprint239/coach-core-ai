@@ -65,3 +65,23 @@ dialog.fi-board .fi-grid aside button.fi-mobile {display:none}
 .ccr .study-panel .fi-controls button:not([aria-pressed=true]) {background:#f7fbfb;color:#163b3a}
 .ccr .study-panel .fi-controls button[aria-pressed=true] {background:#075e5e;color:#fff}
 .fi-panel :is(input,select) {min-width:0;max-width:100%}
+
+.fi-controls .fi-review {padding:12px;border:1px solid #93b9b9;border-radius:8px;background:#f2f8f7;overflow-wrap:anywhere;scroll-margin-block:120px}
+.fi-review ul {margin:10px 0;padding:0;list-style:none}
+.fi-review li {padding:8px 0;border-top:1px solid #c8dadb}
+.fi-review li div {font-size:.9rem;line-height:1.5}
+.fi-controls .fi-review .fi-picks {margin:0}
+.fi-controls .fi-review button.fi-apply {background:#075e5e;color:#fff}
+.fi-controls .fi-feedback {display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.9rem;overflow-wrap:anywhere}
+.fi-controls .fi-feedback span {flex:1 1 155px}
+.fi-controls .fi-feedback button {flex-shrink:0}
+
+.fi-board .fi-jump:not(:focus){position:absolute;width:1px;height:1px;min-height:0;clip-path:inset(50%);border:0;padding:0;overflow:hidden;white-space:nowrap}
+.fi-board .fi-lesson:focus-visible,.fi-board aside:focus-visible,.fi-board .fi-field:focus-visible{outline:3px solid #086c6b;outline-offset:3px}
+.fi-board .fi-lesson,.fi-board select,.fi-board .fi-jump{scroll-margin-top:100px}
+/* Keep the chosen rule distinct from a preset, hover or initial focus. */
+dialog.fi-board .fi-controls .fi-rule-options button[aria-pressed=false],
+.fi-controls .fi-rule-options button[aria-pressed=false]{background:#fff;color:#123a49;border-color:#9cb3bf}
+dialog.fi-board .fi-controls .fi-rule-options button[aria-pressed=true],
+.fi-controls .fi-rule-options button[aria-pressed=true]{background:#075e5e;color:white;border-color:#075e5e;box-shadow:inset 0 -3px #61dace}
+dialog.fi-board .fi-controls .fi-rule-options button[aria-pressed=false]:hover{background:#eefafa;color:#103d49;border-color:#075e5e}

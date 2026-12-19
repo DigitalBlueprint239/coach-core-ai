@@ -9,4 +9,20 @@
 .hub .moment :is(button,label){min-width:0;white-space:normal}
 .hub .moment summary {cursor:pointer;padding:12px 0 2px}
 .hub .moment-fields {display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.hub .lesson-still {width:min(100%,540px);margin:12px 0;background:#0b4248;color:white;border-radius:10px;overflow:hidden}
+.hub .lesson-still figcaption {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:8px 12px;font-size:15px}
+.hub .lesson-still figcaption span {color:#ffdf77}
+.hub .lesson-still svg {display:block;width:100%;background:#145859}
+.hub .lesson-still div {padding:7px 12px;font-size:13px}
+.hub .moment .lesson-private {font-size:14px;margin:12px 0}
+.hub .moment .lesson-reply {margin:12px 0;border:1px solid #9ac8c1;padding:12px;background:#eef9f7;border-radius:9px}
+.hub .moment .lesson-reply :is(h3,p) {margin:0 0 8px}
+.hub .moment .lesson-reply :last-child {margin-bottom:0}
+.hub .moment .cc-answer-check label {flex-basis:100%}
+.hub .moment .cc-answer-check input {margin-bottom:0}
 @media(max-width:680px){.hub .moment-fields {grid-template-columns:1fr;gap:0}.hub .moment button {width:100%}}
+
+.hub .moment .pending-calls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.hub .moment .pending-calls strong{width:100%}
+.hub .moment .pending-calls button{min-height:44px;text-align:left}
+.hub .moment .practice-calls select:focus{outline:3px solid #086885;outline-offset:3px}

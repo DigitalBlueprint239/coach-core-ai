@@ -42,7 +42,7 @@ describe('live coach examples',()=>{
         reps++;
       }
     }
-    expect(reps).toBe(78);
+    expect(reps).toBe(128);
   },20000);
 
   it('snaps, sets and scans in Slant Flat, keeping quick game shallower than longer drops',()=>{

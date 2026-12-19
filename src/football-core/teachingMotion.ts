@@ -5,7 +5,7 @@ import { NOMINAL_SPEED_YD_PER_S, type TimelineTrack } from './timelineV4';
 import { ZONE_CLOCK } from './runGame';
 import { zoneDrift, zoneMovement } from './filmZone';
 import type { Yards } from './types';
-import type { Rehearsal } from './zoneRehearsal';
+import { atMark, type Rehearsal } from './zoneRehearsal';
 import { CLIMB_START } from './zoneCalls';
 import { filmExchange } from './filmExchangeData';
 import { motionCurve } from './motionCurve';
@@ -157,7 +157,7 @@ function boundedStep(at: Yards, dx: number, dy: number, offense: Yards[], defens
 /** The optional fit adds one read step and brace. Only an explicit combo call
  * changes a player's target. There is no prediction of pursuit or a cut. */
 export function teachingMotion(play: PlayDocV4, model: Rehearsal, time: number, fit: boolean): TeachingMotion {
-  const t = Number.isFinite(time) ? Math.max(-1, Math.min(time, model.duration)) : 0;
+  const t = Number.isFinite(time) ? Math.max(model.preSnap?.start ?? -1, Math.min(time, model.duration)) : 0;
   if (model.liveMotion) return model.liveMotion(t);
   const sample = model.sample(t);
   const { positions } = sample;
@@ -165,11 +165,33 @@ export function teachingMotion(play: PlayDocV4, model: Rehearsal, time: number, 
   const defense = Object.fromEntries(defenders.map(d => [d.id, { ...d.at }]));
   const facingDefense = Object.fromEntries(defenders.map(d => [d.id, Math.PI]));
   const facing = { ...sample.headings };
+  const qb = play.players.find(p => p.role === 'QB');
+  const rb = play.players.find(p => p.role === 'RB');
+  if (model.preSnap && t < 0) {
+    // Only the named response may change pre-snap landmarks. Square back up
+    // at the end of a shift or the snap before the installed fits take over.
+    const response = model.preSnap.reaction;
+    const mover = response && model.preSnap.moves.find(m=>m.playerId===response.moverId);
+    if (response?.status==='ready' && model.defensiveApproach && mover) {
+      const moving = model.defensiveApproach(t);
+      const {startsAt,endsAt}=mover.timing;
+      const weight = ease(startsAt,startsAt+.19,t)*(1-ease(endsAt-.21,endsAt,t));
+      for (const id of response.ids) {
+        if (!defense[id] || !moving[id]) continue;
+        defense[id] = moving[id];
+        const key=positions[mover.playerId];
+        if(key) facingDefense[id] = turn(Math.PI, yaw(moving[id],key), .48*weight);
+      }
+    }
+    const football: Football | undefined = sample.ball && (model.zone && qb && rb
+      ? exchange(t,model,positions,model.sample(HANDOFF).positions,qb.id,rb.id,facing[rb.id])
+      : {...sample.ball, phase:'set', pitch:0, yaw:0, height:.16, exchangeSide:1});
+    return { defense, facingDefense, facing, contacts: [], football, pass: !!model.pass,
+      available: model.zone && !!football, enabled: model.zone && !!football && fit };
+  }
   for (const route of model.routes) facing[route.playerId] = routeFacing(route,t);
   if(model.pass)return model.pass.motion(t,positions,facing);
   const contacts: TeachingMotion['contacts'] = [];
-  const qb = play.players.find(p => p.role === 'QB');
-  const rb = play.players.find(p => p.role === 'RB');
   const distinct = (people: Array<{ id: string }>) =>
     people.every(p => p.id.length > 0) && new Set(people.map(p => p.id)).size === people.length;
   if (!sample.ball || !model.zone || play.concept?.id !== 'inside-zone@1' || !qb || !rb ||
@@ -226,6 +248,17 @@ export function teachingMotion(play: PlayDocV4, model: Rehearsal, time: number, 
   if(fit&&model.perimeter){
     Object.assign(defense,model.perimeter.defense(t));
     Object.assign(facingDefense,model.perimeter.facingDefense(t));
+  }
+  // Package paths are explicit assignments even with the optional
+  // reaction overlay off. The contacts below use these same coordinates.
+  if(t>0&&model.zoneTracks)for(const [id,path] of Object.entries(model.zoneTracks)){
+    const here=defense[id]=atMark(path,t);
+    const before=atMark(path,t-.08),after=atMark(path,t+.08);
+    const target=matches.find(m=>m.defender.id===id)?.player;
+    const square=target?yaw(here,positions[target.id]):yaw(here,positions[rb.id]);
+    const heading=dist(before,after)>.01?yaw(before,after):square;
+    const arrive=target?1-ease(1.05,1.53,dist(here,positions[target.id])):0;
+    facingDefense[id]=turn(Math.PI,turn(heading,square,arrive),ease(0,.15,t));
   }
   if(t>0 && zoneMovement(play)) {
     // The simulated line movement is an input to an installed release,

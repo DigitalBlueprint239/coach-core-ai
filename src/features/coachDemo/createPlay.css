@@ -1,0 +1,30 @@
+.creator-modal{box-sizing:border-box;width:min(27rem,calc(100% - 20px));max-height:calc(100dvh - 24px);overflow:auto;padding:0;color:#152c40;background:white;border:0;border-radius:16px;box-shadow:0 16px 60px #05152650;font:500 16px/1.4 system-ui,sans-serif}
+.creator-modal::backdrop{background:#051526ab}
+.creator-modal *{box-sizing:border-box;min-width:0}
+.creator-modal form,.creator-modal label{display:grid;gap:14px}
+.creator-modal form{padding:clamp(14px,4vw,24px)}
+.creator-modal header{display:flex;justify-content:space-between;align-items:center}
+.creator-modal h2{margin:0;font-size:1.4rem}
+.creator-modal input,.creator-modal select,.creator-modal button,.creator-open,.creator-missing button,.creator-convert button{min-height:44px;padding:8px 12px;border:1px solid #95a6b3;border-radius:8px;background:#fff;color:#133552;font:inherit}
+.creator-modal input,.creator-modal select{width:100%;font-size:16px;font-weight:500}
+.creator-modal label{gap:5px;font-size:14px;font-weight:700}
+.creator-modal button,.creator-open,.creator-missing button,.creator-convert button{cursor:pointer;font-weight:700}
+.creator-modal header button{display:grid;place-items:center;border:0}
+.creator-modal :focus-visible,.creator-open:focus-visible,.creator-missing button:focus-visible{outline:3px solid #c35a05;outline-offset:2px}
+.creator-type{display:grid;gap:8px;grid-template-columns:1fr 1fr}
+.creator-modal button[aria-pressed=true],.creator-modal .creator-start,.creator-missing button[aria-pressed=true],.pb-library .creator-open,.teach-play-menu .creator-open{color:white;background:#123f62;border-color:#123f62}
+.creator-open,.creator-missing{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}
+.creator-open{max-width:100%;margin:6px 0}
+.creator-missing{padding:8px 0}
+.creator-plan{background:#ecf4f9;border-radius:10px;padding:13px;border-left:4px solid #d66c19;font-size:15px}
+.creator-plan p{margin:4px 0 0}
+.creator-modal small{color:#435e71}
+.creator-convert summary{cursor:pointer;font-weight:700}
+@media(max-height:650px){
+  .creator-modal form{gap:7px;padding:12px}
+  .creator-modal label{gap:2px}
+  .creator-modal input,.creator-modal select{padding:6px 8px}
+  .creator-modal small{font-size:12px}
+  .creator-plan{padding:8px;font-size:14px}
+  .creator-modal .creator-start{position:sticky;bottom:0;box-shadow:0 6px 0 #fff}
+}

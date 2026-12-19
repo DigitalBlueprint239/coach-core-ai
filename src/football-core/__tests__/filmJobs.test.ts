@@ -14,7 +14,8 @@ import type { CoverageId } from '../types';
 import { newZoneRehearsal, resolveRehearsal } from '../zoneRehearsal';
 
 function pass(shell:CoverageId, call='slant-flat'){
-  const formation=PASS_INSTALLS.find(p=>p.id===call)!.formation==='trips'?'trips-right':'doubles';
+  const set=PASS_INSTALLS.find(p=>p.id===call)!.formation;
+  const formation=set==='trips'?'trips-right':set==='trey'?'trey-right':'doubles';
   const base=createPlayDocV4('staff',SPREAD_FORMATIONS.find(f=>f.id===formation)!);
   return applyProtection(installPass(setDefense(base,shell),call),{kind:'half-slide',side:'right'});
 }
@@ -34,6 +35,17 @@ function jobs(play:PlayDocV4){
 
 describe('All 22 on the shared rehearsal clock',()=>{
   it.each(PASS_INSTALLS)('explains $name using the current man or zone assignment, including mirrors',call=>{
+    if(call.formation==='trey'){
+      for(const shell of ['cover-2','cover-3'] as const){
+        const base=pass(shell,call.id);
+        for(const p of [base,flipPlay(base)]){
+          const role=jobs(p);
+          expect(role('DE-W').job).toBe('Rush the passer');
+          expect(role('MIKE').key).toBe('TE');
+        }
+      }
+      return;
+    }
     for(const p of [pass('cover-1',call.id),flipPlay(pass('cover-1',call.id))]){
       const man=jobs(p);
       expect(man('CB-S').job).toMatch(/^Match /);

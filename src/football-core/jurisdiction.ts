@@ -57,8 +57,12 @@ const nfhsCards = official('https://www.nfhs.org/sports/football/rules', '2026 R
 const nfhsLine = official('https://www.nfhs.org/resources/sports/football-rules-changes-2019', '7-2-5', 'NFHS');
 const nfhsNumbers = official('https://www.osaa.org/docs/fbl/2023%20Football%20rule%20changes.pdf', '7-2-5b and 7-5-6a', 'NFHS');
 const texas = official('https://www.uiltexas.org/files/athletics/Wearable_Technology_Document.pdf', '2025 wearable guidance', 'UIL');
-const pop = official('https://dt5602vnjxv0c.cloudfront.net/portals/21799/docs/rule%20books/25-pw-005_popwarner-rulebook-football_4.25x9.25_v3-digital_compressed.pdf',
-  '2025–26 Part V, Rule 1 §3 and Rules 13, 28', 'PopWarner');
+const popPortal = official('https://www.popwarner.com/Default.aspx?tabid=1579496',
+  'Pop Warner Official Rule Book & Admin Manual portal (confirm current season adoption and local league exceptions)', 'PopWarner');
+const pop = official('https://dt5602vnjxv0c.cloudfront.net/portals/21799/docs/2026-2027%20official%20rules_%20football.pdf',
+  'Pop Warner 2026–27 Official Rules – Football, Part V (11-Man Tackle; verify current Rules 13 & 28 numbering/sideline-tech sections and local league exceptions directly in PDF)', 'PopWarner');
+const popPunt = official('https://dt5602vnjxv0c.cloudfront.net/portals/21799/docs/2026-2027%20official%20rules_%20football.pdf',
+  'Pop Warner 2026–27 11-Man Tackle, Part V Rule 1 §3 A.2 (8U/9U no punt rush; confirm local league/conference exceptions with official)', 'PopWarner');
 const rookie = official('https://assets.usafootball.com/documents/rookietackle/resources/ADM-Rookie-Tackle-7-Player-Rule-Book.pdf',
   'Seven-player offensive and defensive adjustments', 'USAFootball');
 
@@ -82,7 +86,8 @@ type Child = Overlay<JurisdictionProfile> & Pick<JurisdictionProfile, 'id' | 'la
 const youth = (ageBand: '8u' | '9u'): Child => ({
   id: 'pw-' + ageBand + '@2026', layer: 'league', extends: 'pw-11@2026', ageBand,
   defenseBans: { headUpCenter: true, blitz: true, minDepthYd: { LB: 3, CB: 5, S: 7 } },
-  verification: draft('Training-level overlay from 2025–26. Confirm age rules with your league for 2026.', pop),
+  kicking: { kickoffs: false, puntRush: false },
+  verification: draft('Training-level overlay. Pop Warner 2026–27 11-Man Tackle Part V Rule 1 §3 A.2 prohibits punt rush at 8U/9U. Confirm current league adoption.', pop, popPunt),
 });
 const seeds: (JurisdictionProfile | Child)[] = [
   legacy,
@@ -91,12 +96,14 @@ const seeds: (JurisdictionProfile | Child)[] = [
     line: { minOnLine: 5, maxBacks: 4 },
     eligibility: { ...legacy.eligibility, numberingEnforced: true, ineligibleRanges: [[50, 79]] },
     sidelineTech: { ...legacy.sidelineTech, coachTablets: 'allowed', playerVideoZone: 'outside-9yd-marks' },
+    kicking: { kickoffs: true, puntRush: true },
     verification: draft('Ordinary scrimmage snaps only. Confirm state adoption and kick exceptions.', nfhsCards, nfhsLine, nfhsNumbers),
   },
   {
     ...legacy, id: 'ncaa-11@2026', season: '2026', governingBody: 'NCAA',
     field: { ...legacy.field, hashFromCenterYd: 6.67 }, line: { minOnLine: 5, maxBacks: 4 },
     eligibility: { ...legacy.eligibility, numberingEnforced: true, ineligibleRanges: [[50, 79]] },
+    kicking: { kickoffs: true, puntRush: true },
     verification: draft('College geometry and ordinary snap assumptions only. Confirm this season’s edition.'),
   },
   {
@@ -109,7 +116,9 @@ const seeds: (JurisdictionProfile | Child)[] = [
     id: 'pw-11@2026', layer: 'league', extends: 'nfhs-11@2026', governingBody: 'PopWarner', ageBand: undefined,
     eligibility: { numberingEnforced: false, ineligibleRanges: [] },
     sidelineTech: { coachTablets: 'prohibited', playerVideoZone: 'prohibited', wearablePlayCall: 'prohibited' },
-    verification: draft('2025–26 source. Check state adoption and current numbering with the league before teaching.', pop),
+    // Do not inherit NFHS punt rush permission into generic Pop Warner before age band is bound.
+    kicking: undefined,
+    verification: draft('2026–27 Pop Warner Football Official Rules draft reference. Exact section verification for numbering/sideline tech, age-band kicking limits, state adoptions and local league exceptions remains unverified pending official check.', pop, popPortal),
   },
   youth('8u'), youth('9u'),
   {
@@ -117,6 +126,7 @@ const seeds: (JurisdictionProfile | Child)[] = [
     field: { widthYd: 35 + 1/3, lengthYd: 40, endZoneYd: 10, hashFromCenterYd: null },
     line: { minOnLine: 4, exactlyOnLine: 4 },
     offenseBans: { trips: true, qbSneak: true }, defenseBans: { aGapDefenders: true, headUpCenter: true },
+    kicking: { kickoffs: false, puntRush: false },
     verification: draft('Seven-player Rookie Tackle example only. Confirm local adoption and edition.', rookie),
   },
 ];
@@ -154,6 +164,59 @@ export const JURISDICTIONS: Readonly<Record<string, JurisdictionProfile>> = regi
 export function resolveJurisdiction(id: JurisdictionId): JurisdictionProfile {
   if (!JURISDICTIONS[id]) throw new Error('Unknown jurisdiction profile: ' + id);
   return JURISDICTIONS[id];
+}
+
+export type PuntRushPermission =
+  | { status: 'allowed'; profileId: string; season: string; format: string }
+  | { status: 'prohibited'; profileId: string; season: string; format: string; locator: string; reason: string }
+  | { status: 'disabled'; profileId: string; reason: string }
+  | { status: 'unverified'; profileId?: string; reason: string }
+  | { status: 'unknown-profile'; profileId: string; reason: string };
+
+/**
+ * Evaluate competition-level punt-rush permission separately from staff choices.
+ * Strictest bound profile wins across both an explicitly bound play profile and
+ * a team-level restriction applied to the generic stock path (`eleven-player@1`).
+ * Unknown kicking permission always stays held pending verification.
+ */
+export function puntRushPermission(jurisdictionId?: string, teamJurisdictionId?: string): PuntRushPermission {
+  const bound = jurisdictionId ? JURISDICTIONS[jurisdictionId] : undefined;
+  const team = teamJurisdictionId ? JURISDICTIONS[teamJurisdictionId] : undefined;
+  if (jurisdictionId && !bound) {
+    return { status: 'unknown-profile', profileId: jurisdictionId, reason: 'Confirm this competition before rehearsing kicks.' };
+  }
+  if (teamJurisdictionId && !team) {
+    return { status: 'unknown-profile', profileId: teamJurisdictionId, reason: 'Confirm this team competition before rehearsing kicks.' };
+  }
+  const active = [bound, team].filter((p): p is JurisdictionProfile => !!p);
+  const reduced = active.find(p => p.playersPerSide === 7);
+  if (reduced) {
+    return { status: 'disabled', profileId: reduced.id, reason: 'Special teams disabled. No punt rep for this format.' };
+  }
+  const banned = active.find(p => p.kicking?.puntRush === false);
+  if (banned) {
+    const isPopWarner = banned.governingBody === 'PopWarner';
+    const season = isPopWarner ? '2026–27' : banned.season;
+    const format = banned.playersPerSide + '-man ' + banned.sport + (banned.ageBand ? ' (' + banned.ageBand.toUpperCase() + ')' : '');
+    const locator = isPopWarner ? 'Pop Warner 2026–27 11-Man Tackle, Part V Rule 1 §3 A.2' : banned.id + ' kicking policy';
+    return {
+      status: 'prohibited', profileId: banned.id, season, format, locator,
+      reason: locator + ' prohibits punt rush for ' + format + ' [' + banned.id + '].',
+    };
+  }
+  const permitted = active.find(p => p.kicking?.puntRush === true);
+  if (permitted) {
+    return {
+      status: 'allowed', profileId: permitted.id, season: permitted.season,
+      format: permitted.playersPerSide + '-man ' + permitted.sport,
+    };
+  }
+  const label = bound?.id ?? team?.id;
+  return {
+    status: 'unverified', profileId: label,
+    reason: 'Competition punt-rush permission is unverified' + (label ? ' for ' + label : '') +
+      '. Confirm your official rulebook before rehearsing live rush.',
+  };
 }
 
 export function jurisdictionForPlay(play: PlayDocV4): JurisdictionProfile {
@@ -236,6 +299,8 @@ export function storedPreSnap(play: PlayDocV4): PreSnap | undefined {
     const mover = play.players.find(player => player.id === a.playerId);
     if (mover) moves.push({
       ...a.timing, playerId: mover.id, at: { ...mover.at }, onLine: mover.onLine,
+      // A saved flag cannot override a forward final segment.
+      ...(a.timing.inMotionAtSnap && (a.path?.at(-2)?.y ?? 0) < 0 ? {forwardAtSnap:true} : {}),
     });
   }
   if (moves.length) return { snapAt: 0, moves };
@@ -289,7 +354,7 @@ function atSnap(play: PlayDocV4, profile: JurisdictionProfile, findings: GateFin
     positions.set(m.playerId, { ...positions.get(m.playerId)!, at: m.at, onLine: m.onLine });
   }
   const setUntil = Math.min(snapAt, ...active.map(m => m.startsAt));
-  if (policy.shiftResetRequired && setUntil - resetAt < policy.setSeconds) {
+  if (policy.shiftResetRequired && setUntil - resetAt + 1e-9 < policy.setSeconds) {
     findings.push(stop('one-second-set', 'All players must reset together for ' + policy.setSeconds +
       ' second after a shift before motion or the snap.', [...lastEnd.keys()]));
   }
@@ -384,14 +449,14 @@ function checkYouth(players: PlayPlayerV4[], play: PlayDocV4, profile: Jurisdict
   }
   for (const defender of play.defense?.defenders ?? []) {
     const { x, y } = defender.at;
-    if (['NT','DT-S','DE-S','DE-W'].includes(defender.role)) {
+    if (['NT','DT-S','DT-W','NG-S','NG-W','DE-S','DE-W'].includes(defender.role)) {
       if (defenseBans?.headUpCenter && x === center.at.x) {
         findings.push(stop('head-up-center', 'Move the down lineman off the center.', [center.id], [defender.id]));
       } else if (defenseBans?.aGapDefenders && x > left.at.x && x < right.at.x) {
         findings.push(stop('a-gap', 'Move the down lineman outside the center–guard gap.', [center.id], [defender.id]));
       }
     } else {
-      const group = defender.role.startsWith('CB') ? 'CB' : ['SS','FS'].includes(defender.role) ? 'S' : 'LB';
+      const group = defender.role.startsWith('CB') ? 'CB' : ['SS','FS','NICKEL'].includes(defender.role) ? 'S' : 'LB';
       const min = defenseBans?.minDepthYd?.[group];
       if (min !== undefined && y < min) {
         findings.push(stop('minimum-depth', defender.role + ' must align at least ' + min + ' yards deep.', [], [defender.id]));

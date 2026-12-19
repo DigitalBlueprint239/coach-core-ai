@@ -1,8 +1,17 @@
+import {fiveStudyNames} from './fiveStudy';
+import {isCustomRun,customRunRehearsal} from './customRun';
+import {isTreyGt,gtRehearsal} from './treyGt';
+import {gapKind,gapJobs,gapProblem} from './gapPlays';
+import {gapMotion} from './gapMotion';
 // Private teaching projection from one stored v4 revision. No view state, writes or library re-application.
 // Positions are absolute yards from the ball. Angles turn from upfield (+y) towards the right (+x).
 import { SPREAD_FORMATIONS } from './content/formations.spread';
 import { projectFilmZone, zoneDrift, zoneLandmark, zoneLock, zoneMovement } from './filmZone';
-import { perimeter } from './perimeter';
+import { perimeter, zoneLookIssue } from './perimeter';
+import { isLiveFront } from './defense';
+import { callCues } from './callRules';
+import { zonePackage, type ZonePackage } from './zonePackages';
+import { frontThreat } from './zoneFronts';
 import { projectSlantPolicy, slantTimeline } from './slantPolicy';
 import { passPocket, type PassPocket } from './passPocket';
 import { protectionReview } from './protection';
@@ -11,8 +20,9 @@ import { isLineSlot, LINE_SLOTS, type LineSlot } from './model';
 import { createPlayDocV4, formationOf, type PlayDocV4, type PlayPlayerV4 } from './playDocumentV4';
 import { describeAssignment, describeJob, setDefense } from './playEditsV4';
 import { resolveInsideZone, ZONE_CLOCK, type InsideZoneResolution, type RunSide } from './runGame';
-import { buildTimeline, NOMINAL_SPEED_YD_PER_S, positionsAt, type TimelineTrack } from './timelineV4';
+import { rehearsalTimeline, NOMINAL_SPEED_YD_PER_S, positionsAt, type TimelineTrack } from './timelineV4';
 import type { Yards } from './types';
+import {sampleMotion} from './preSnapPath';
 import { canClimb, CLIMB_START, climbMarks, invalidRelease, zoneCombos, type ZoneCombo } from './zoneCalls';
 
 type Job = {
@@ -40,12 +50,17 @@ type Sample = {
   carrier?: string;
 };
 export type Rehearsal = {
+  gtJobs?: readonly import('./filmJobs').FilmJob[];
   finish?: import('./finishTypes').Finish;
   liveMotion?: (t:number)=>import('./teachingMotion').TeachingMotion;
-  pass?: PassPocket;
+  /** The pre-snap response ends at the installed alignment. Never owns a fit or coverage drop. */
+  defensiveApproach?: (t:number)=>Record<string,Yards>;
+  pass?: PassPocket & {readSteps?: import('./finishTypes').ReadStep[]};
   perimeter?: ReturnType<typeof perimeter>;
   zone: boolean;
+  zoneTracks?:Record<string,Mark[]>;
   routes: TimelineTrack[];
+  preSnap?: import('./timelineV4').PlayTimeline['preSnap'];
   duration: number;
   events: Checkpoint[];
   paths: Record<string, Yards[]>;
@@ -94,11 +109,11 @@ export function newZoneRehearsal(teamId: string, side: RunSide = 'strong'): Play
   );
   draft.concept = { id: ZONE, family: 'run' };
   draft.tags = [`research:${ZONE}`, 'unreviewed'];
-  draft.notes = 'Unreviewed Inside Zone study against a 4–3 Over. Check the covered/uncovered convention, climb decisions and unblocked defenders before teaching. Perimeter jobs are open.';
+  draft.notes = 'Unreviewed Inside Zone study. Check the front, first-level blocks, climbs, free defenders and perimeter jobs before teaching.';
   return draft;
 }
 
-type Supported = { core: Core; run: InsideZoneResolution; warnings: string[]; issues: ZoneIssue[]; conflict?: string; combos: ZoneCombo[]; pendingReleases:string[] };
+type Supported = { packageFit?:ZonePackage; core: Core; run: InsideZoneResolution; warnings: string[]; issues: ZoneIssue[]; conflict?: string; combos: ZoneCombo[]; pendingReleases:string[] };
 
 /** Narrow scope of the synthetic walk-through. Movement limits are drawing constraints, not football rules. */
 function resolveRun(play: PlayDocV4): Supported | string {
@@ -108,13 +123,21 @@ function resolveRun(play: PlayDocV4): Supported | string {
     return 'Check the original Doubles positions and player IDs. The line must read LT, LG, C, RG, RT from left to right.';
   }
   const defense = play.defense;
-  if (defense?.frontId !== '43-over' || new Set(defense.defenders.map(d => d.role)).size !== 11 ||
+  if (!defense || !isLiveFront(defense.frontId) || new Set(defense.defenders.map(d => d.role)).size !== 11 ||
     new Set(defense.defenders.map(d => d.id)).size !== 11 || defense.defenders.length !== 11) {
-    return 'Choose a full 4–3 Over look with unique defenders.';
+    return 'Choose a supported front with eleven unique defenders.';
   }
   // The first resolver groups by depth. A safety in the box or lineman behind the ball
   // could otherwise be mistaken for a legitimate linebacker or first-level target.
-  for (const d of defense.defenders) {
+  const packageFit=zonePackage(play);
+  if(defense.packageId&&!packageFit)return 'Restore the defensive call and its matching pressure and coverage.';
+  const alternate=defense.frontId!=='43-over'||!!packageFit;
+  if(alternate){
+    if(play.releases?.length)return 'Clear the previous climb before using this staff example.';
+    const problem=zoneLookIssue(play);
+    if(problem)return problem;
+  }
+  if(!alternate)for (const d of defense.defenders) {
     const inBox = Math.abs(d.at.x) < 7 && d.at.y <= 7;
     const down = ['DE-S', 'DE-W', 'DT-S', 'NT'].includes(d.role);
     if (d.at.y <= 0 || down !== (inBox && d.at.y <= 2) ||
@@ -122,7 +145,8 @@ function resolveRun(play: PlayDocV4): Supported | string {
       return `Check ${d.role}. This alignment is outside the supported 4–3 Over look.`;
     }
   }
-  const assigned = (p: PlayPlayerV4) => play.assignments.filter(a => a.playerId === p.id);
+  const assigned = (p: PlayPlayerV4) => play.assignments.filter(a => a.playerId === p.id &&
+    !(a.kind === 'motion' && a.path && p.role === 'RB'));
   const [track, ...extras] = assigned(core.RB);
   if (track?.kind !== 'run-track' || extras.length || track.track.aimingPoint !== 'guard-outside-hip' ||
     track.track.read !== 'press-and-cut' || play.assignments.filter(a => a.kind === 'run-track').length !== 1) {
@@ -134,7 +158,7 @@ function resolveRun(play: PlayDocV4): Supported | string {
   }
   const formation = formationOf(play);
   if (strengthOf(formation) !== formation.strength) return 'The receiver alignment changed the declared strength.';
-  const result = resolveInsideZone(formation, track.track.side, defense.defenders);
+  const result = resolveInsideZone(formation, track.track.side, defense.defenders,defense.frontId,packageFit);
   if (result.status !== 'ok') return result.reason;
   const run = result.value;
   const { QB, RB, C } = core;
@@ -150,12 +174,31 @@ function resolveRun(play: PlayDocV4): Supported | string {
   const changed: LineSlot[] = [];
   for (const b of run.blocks) {
     const jobs = assigned(core[b.blocker]);
+    // Alternate looks project from the unedited, reversible Doubles template.
+    // A changed or missing line instruction never becomes an inferred job.
+    const leadTackle=run.playSide===1?'RT':'LT';
+    const expected=alternate?(b.blocker===leadTackle?'zone-playside':'combo'):b.rule;
     const matched = b.target || b.climbTo
-      ? jobs.length === 1 && jobs[0].kind === 'block' && jobs[0].rule === b.rule
+      ? jobs.length === 1 && jobs[0].kind === 'block' && jobs[0].rule === expected
       : !jobs.length;
     if (!matched) changed.push(b.blocker);
   }
   const conflict = changed.length ? `Review ${changed.join(', ')}. The stored assignment no longer fits this front.` : undefined;
+  if(alternate){
+    // Staff examples have a fixed, explicitly named climb. Validate the same
+    // space and timing as a manually chosen release without writing to play.
+    const combos=zoneCombos(play,run,core);
+    for(const pair of combos){
+      const block=run.blocks.find(b=>b.target===pair.defender.role&&b.climbTo);
+      const climb=block&&core[block.blocker];
+      const partner=pair.players.find(p=>p.id!==climb?.id);
+      const backer=pair.linebackers.find(d=>d.role===block?.climbTo);
+      if(!climb||!partner||!backer||!canClimb(play,pair,climb.id,backer.id))
+        return 'The staff example cannot reach the second level from this drawing.';
+      pair.release={defenderId:pair.defender.id,playerId:climb.id,partnerId:partner.id,linebackerId:backer.id};
+    }
+    return {core,run,combos,conflict,packageFit,warnings:[run.convention],issues:[],pendingReleases:[]};
+  }
   // Only change the projected jobs. The original combo assignments remain
   // available the next time a coach turns off the backside lock.
   const lock=zoneLock(play);
@@ -218,6 +261,7 @@ function resolveRun(play: PlayDocV4): Supported | string {
 type Mark = { t: number; at: Yards };
 type RunMotion = {
   tracks: Record<string, Mark[]>;
+  zoneTracks?:Record<string,Mark[]>;
   events: Checkpoint[];
   exchange(t: number, positions: Sample['positions'], headings: Sample['headings']): Pick<Sample, 'ball' | 'carrier'>;
 };
@@ -225,7 +269,7 @@ const mix = (a: Yards, b: Yards, k: number) => ({ x: a.x + (b.x - a.x) * k, y: a
 const dist = (a: Yards, b: Yards) => Math.hypot(b.x - a.x, b.y - a.y);
 const angle = (a: Yards, b: Yards) => Math.atan2(b.x - a.x, b.y - a.y);
 
-function atMark(track: Mark[], t: number): Yards {
+export function atMark(track: Mark[], t: number): Yards {
   if (t <= 0) return { ...track[0].at };
   for (let i = 1; i < track.length; i++) {
     const a = track[i - 1], b = track[i];
@@ -234,9 +278,11 @@ function atMark(track: Mark[], t: number): Yards {
   return { ...track[track.length - 1].at };
 }
 
-function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehearsal['jobs']): RunMotion {
+function buildRun(play: PlayDocV4, { core, run, combos, packageFit }: Supported, jobs: Rehearsal['jobs']): RunMotion {
   const tracks: Record<string, Mark[]> = {};
   const dir = run.playSide;
+  const example=run.front!=='4-3-over'?run.front:undefined;
+  const threat=packageFit?.threat??(example?frontThreat[example]:undefined);
   const side = dir === 1 ? 'right' : 'left';
   const { QB, RB } = core;
   const times = (key: InsideZoneResolution['timeline'][number]['event']) => run.timeline.find(e => e.event === key)!.t;
@@ -257,17 +303,18 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
   const give = { x: QB.at.x - dir * (center ? .35 : gap ? .24 : .15), y: QB.at.y - 0.3 };
   const take = { x: give.x + dir * 0.35, y: give.y + 0.95 };
   tracks[QB.id] = [{ t: 0, at: QB.at }, { t: receive, at: QB.at }, { t: mesh, at: give }];
+  if(threat)tracks[QB.id].push({t:handoff,at:give},{t:finish,at:{x:give.x-dir*2.24,y:give.y-.25}});
   tracks[RB.id] = [
     { t: 0, at: RB.at },
     { t: mesh, at: { x: give.x - dir * 0.85, y: give.y + 0.8 } },
     { t: handoff, at: take },
     { t: finish, at: landmark },
   ];
-  jobs[QB.id] = { title: 'Give to RB', detail: GIVE.rule };
+  jobs[QB.id] = { title: 'Give to RB', detail: threat?GIVE.rule+(example==='youth-53'?' Carry out the empty-handed fake. ':' ')+threat:GIVE.rule };
   jobs[RB.id] = {
     title: 'Press '+(center || gap ? aim : side+' guard'),
     detail: 'Meet the QB, take the handoff and press the '+aim+'. '+
-      (zoneLock(play) ? 'WILL is unblocked. Cut away from his leverage.' : 'Read the blocks before choosing a cut.'),
+      (threat?threat:zoneLock(play) ? 'WILL is unblocked. Cut away from his leverage.' : 'Read the blocks before choosing a cut.'),
   };
   for (const b of run.blocks) {
     const target = b.target ?? b.climbTo;
@@ -277,9 +324,11 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
     const partner = b.rule === 'combo' && run.blocks.find(p => p !== b && p.target === target);
     const xOffset = partner ? Math.sign(player.at.x - core[partner.blocker].at.x) * 0.5 : 0;
     const contact = { x: defender.at.x + xOffset, y: defender.at.y - 0.85 };
+    const lateral=threat?Math.max(-.24,Math.min(.24,contact.x-player.at.x)):
+      dir*(target==='DE-W'&&zoneLock(play)?-.24:.24);
     tracks[player.id] = [
       { t: 0, at: player.at },
-      { t: step, at: { x: player.at.x + dir * (target==='DE-W' && zoneLock(play) ? -.24 : .24), y: player.at.y + 0.12 } },
+      { t: step, at: { x: player.at.x + lateral, y: player.at.y + 0.12 } },
       { t: b.target ? combo : finish, at: contact },
     ];
     const title = partner ? `Combo ${target} with ${partner.blocker}` : `${b.target ? 'Block' : 'Climb to'} ${target}`;
@@ -307,26 +356,40 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
       title:`Combo ${down} with ${partner.role} → ${lb.role}`, detail:cue };
     jobs[partnerId] = { target:down,
       title:`Hold ${down} · ${climber.role} to ${lb.role}`, detail:cue };
-    if(zoneMovement(play)) {
+    if(example||zoneMovement(play)) {
       jobs[playerId].replacementRoleId=partner.role;
       jobs[playerId].replacementPlayerId=partner.id;
       jobs[partnerId].replacementRoleId=climber.role;
       jobs[partnerId].replacementPlayerId=climber.id;
     }
   }
+  const zoneTracks:Record<string,Mark[]>={};
+  if(packageFit){
+    for(const d of play.defense!.defenders){
+      const path=packageFit.paths[d.role];
+      if(path)zoneTracks[d.id]=[{t:0,at:d.at},...path];
+    }
+    for(const p of play.players){
+      const path=packageFit.paths[p.role], cue=packageFit.cues[p.role];
+      if(path)tracks[p.id]=[{t:0,at:p.at},...path];
+      if(cue&&jobs[p.id])Object.assign(jobs[p.id],{title:cue.job,detail:cue.first});
+    }
+  }
   const events: Checkpoint[] = [
     { t: 0, label: 'Snap', detail: 'Watch the center snap to the QB in shotgun.' },
-    { t: step, label: 'First step', detail: `Track the assigned linemen’s first step to the ${side}.` },
+    { t: step, label: 'First step', detail: threat?run.convention:`Track the assigned linemen’s first step to the ${side}.` },
     { t: receive, label: 'QB catch', detail: 'The QB secures the snap before turning to the RB.' },
     { t: mesh, label: 'Mesh', detail: 'The RB crosses the QB’s face. The QB still has the ball.' },
-    { t: combo, label: 'Combo', detail: cues.length ? 'Secure the down defender together. Read the linebacker before releasing.' : 'Find the double teams. Identify the linebacker and decide who climbs.' },
+    ...(packageFit?.exchange&&play.defense?.pressureIds?.length?[{t:.42,label:'Pressure',detail:callCues(play).Pressure}]:[]),
+    { t: combo, label: packageFit?(packageFit.exchange?'Exchange':'Pressure'):example&&!combos.length?'Fit':'Combo', detail: packageFit?packageFit.action:example&&!combos.length?
+      'Five single blocks. Stay on the assigned down defender. '+frontThreat[example]:cues.length ? 'Secure the down defender together. Read the linebacker before releasing.' : 'Find the double teams. Identify the linebacker and decide who climbs.' },
     ...(cues.length ? [{ t: CLIMB_START, label: 'Climb', detail: cues.join(' ') }] : []),
     { t: handoff, label: 'Handoff', detail: 'The RB takes the ball from the QB.' },
     { t: times('runner-press'), label: 'Press', detail: `Follow the RB toward the ${aim}.` },
     { t: finish, label: 'Landmark', detail: 'Stop at the landmark. The runner’s cut depends on how the blocks develop.' },
   ];
   return {
-    tracks, events,
+    tracks, events, zoneTracks:packageFit?zoneTracks:undefined,
     exchange(t, p, headings) {
       // Open toward the exchange, then follow the back. Facing along a backward
       // foot adjustment would turn the QB's shoulders away from the mesh.
@@ -342,7 +405,7 @@ function buildRun(play: PlayDocV4, { core, run, combos }: Supported, jobs: Rehea
 
 /** Resolve the review and movement together. The board, print card, quiz and both
  * renderers must agree on player IDs, combo partners and unsupported edits. */
-function projectZone(play: PlayDocV4): { review: ZoneReview; run?: RunMotion } | undefined {
+function projectZone(play: PlayDocV4): { review: ZoneReview; run?: RunMotion; edge?: ReturnType<typeof perimeter> } | undefined {
   if (play.concept?.id !== ZONE || play.concept.family !== 'run') return;
   const result = resolveRun(play);
   const jobs: ZoneReview['jobs'] = {};
@@ -364,12 +427,16 @@ function projectZone(play: PlayDocV4): { review: ZoneReview; run?: RunMotion } |
     } };
   }
   const run = buildRun(play, result, jobs);
+  const edge = perimeter(play);
+  // Alternate looks have no 4-3 film policy. Give the board and print card
+  // the same explicit slot and corner matches as the live rep.
+  if (edge && (result.packageFit||result.run.front !== '4-3-over')) Object.assign(jobs, edge.jobs);
   const { issues, warnings } = result;
   for (const issue of issues) {
     if (issue.code !== 'run.unresolved-block') continue;
     for (const id of issue.playerIds) openJobs[id] = { title: 'Unresolved block', detail: issue.message };
   }
-  return { review: { paused: false, issues, warnings, jobs, openJobs, combos: result.combos, pendingReleases: result.pendingReleases }, run };
+  return { review: { paused: false, issues, warnings, jobs, openJobs, combos: result.run.front==='4-3-over'&&!result.packageFit?result.combos:[], pendingReleases: result.pendingReleases }, run, edge };
 }
 
 /** No read or block from a different revision is carried into this review. */
@@ -395,16 +462,27 @@ export function setZoneRelease(play: PlayDocV4, defenderId:string, playerId:stri
 }
 
 /** Both renderers sample this projection at the same cursor. Only the explicit versioned template
- * supplies inferred run movement. A free-form block or motion has no path and stays stationary. */
+ * supplies inferred run movement. Only authored paths move before the snap. */
 export function resolveRehearsal(play: PlayDocV4): Rehearsal {
+  if(isTreyGt(play))return gtRehearsal(play);
+  if(isCustomRun(play))return customRunRehearsal(play);
+  const gap=gapKind(play);
+  if(gap){
+    const issue=gapProblem(play,gap);
+    if(!issue)return gapMotion(play,gap,gapJobs(play,gap));
+    return {duration:0,jobs:{},events:[],warnings:[issue],routes:[],zone:false,paths:{},
+      sample:()=>({positions:Object.fromEntries(play.players.map(p=>[p.id,p.at])),headings:{}})};
+  }
   play = projectSlantPolicy(play);
-  const timeline = slantTimeline(play,buildTimeline(play));
+  const {timeline:drawing,reaction} = rehearsalTimeline(play);
+  const timeline = slantTimeline(play,drawing);
   const projection = projectZone(play);
   const zone = !!projection;
   const run = projection?.run;
   const jobs: Rehearsal['jobs'] = { ...projection?.review.jobs };
   const paths: Rehearsal['paths'] = {};
   const warnings = [...(projection?.review.warnings ?? [])];
+  if (reaction?.status==='blocked') warnings.push(reaction.message);
   const protection = !zone ? protectionReview(play) : undefined;
   if (protection) {
     warnings.push(...protection.warnings);
@@ -421,7 +499,7 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
     // Only the validated exchange above can supply a QB give. Unlinked,
     // free-text read assignments cannot establish that any route still exists.
     if (jobs[p.id] || projection?.review.openJobs[p.id]) continue;
-    const assigned = play.assignments.filter(a => a.playerId === p.id && a.kind !== 'read')
+    const assigned = play.assignments.filter(a => a.playerId === p.id && a.kind !== 'read' && !(a.kind === 'motion' && a.path))
       .sort((a, b) => a.kind.localeCompare(b.kind) || describeAssignment(a).localeCompare(describeAssignment(b)));
     if (!assigned.length) continue;
     jobs[p.id] = { title: describeJob(play, assigned[0]), detail: assigned.map(a => describeJob(play, a)).join(' · ') };
@@ -431,7 +509,7 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
       paths[id] = marks.map(m => ({ ...m.at })).filter((p, i, all) => !i || dist(p, all[i - 1]) > 0);
     }
   }
-  const edge=run && perimeter(play);
+  const edge=projection?.edge;
   if(edge)Object.assign(jobs,edge.jobs);
   const pass=passPocket(play,timeline,protection);
   if(pass) Object.assign(jobs,pass.jobs);
@@ -457,11 +535,30 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
       else events.push({ t, label: `${name(track.playerId)} break`, detail });
     }
   }
+  if(pass&&play.defense?.packageId){
+    // A teaching checkpoint, not a prediction of the instant of contact.
+    const cues=callCues(play);
+    for(const [label,time] of [['Pressure',cues.Rotation?.43:.71],['Rotation',.65],['Exchange',.89]] as const){
+      if(!cues[label])continue;
+      let at:number=time;
+      while(events.some(e=>Math.abs(e.t-at)<.005))at+=.01;
+      events.push({t:at,label,detail:cues[label]});
+    }
+  }
   events.sort((a, b) => a.t - b.t);
-  const duration = Math.max(timeline.duration, events[events.length - 1].t);
+  // Leave the pocket and underneath leverage live through the last read.
+  const scanTime=pass&&play.read.length&&fiveStudyNames(play)?3.30:0;
+  const duration = Math.max(timeline.duration, events[events.length - 1].t,scanTime);
   if (events[events.length - 1].t < duration) events.push({ t: duration, label: 'Finish', detail: 'All saved routes have reached their endpoints.' });
+  const {preSnap} = timeline;
   const positions = (t: number) => {
     const result = positionsAt(timeline, t);
+    // Pass sets and edge fits also own the RB and slots. They may not
+    // overwrite their approach to the snap, even on a negative scrub.
+    if (preSnap && t < 0) {
+      for (const player of play.players) result[player.id] ??= { ...player.at };
+      return result;
+    }
     for (const player of play.players) {
       const marks = run?.tracks[player.id];
       if (marks) result[player.id] = atMark(marks, t);
@@ -472,9 +569,10 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
     return result;
   };
   return {
-    pass, perimeter:edge, zone, duration, events, paths, jobs, warnings, routes: timeline.tracks,
+    ...(reaction?.status==='ready' && {defensiveApproach:reaction.sample}),
+    ...(preSnap && {preSnap}), pass, perimeter:edge, zone, ...(run?.zoneTracks&&{zoneTracks:run.zoneTracks}), duration, events, paths, jobs, warnings, routes: timeline.tracks,
     sample(cursor) {
-      const t = Number.isFinite(cursor) ? Math.max(-1, Math.min(cursor, duration)) : 0;
+      const t = Number.isFinite(cursor) ? Math.max(preSnap?.start ?? -1, Math.min(cursor, duration)) : 0;
       const now = positions(t);
       const headings: Record<string, number> = {};
       for (const id of Object.keys(now)) headings[id] = 0;
@@ -486,7 +584,17 @@ export function resolveRehearsal(play: PlayDocV4): Rehearsal {
           else if (i > 0 && dist(now[id], path[i]) < 0.001) headings[id] = angle(path[i - 1], path[i]);
         }
       }
-      if(edge) Object.assign(headings,edge.headings(t));
+      if (preSnap && t < 0) {
+        for (const move of preSnap.moves) {
+          const {startsAt, endsAt, inMotionAtSnap} = move.timing;
+          if (t <= startsAt || t >= endsAt) continue;
+          const a = sampleMotion(move, Math.max(startsAt, t - .065));
+          const b = sampleMotion(move, Math.min(endsAt, t + .065));
+          // Open the shoulders into the move and settle on a stationary shift.
+          const weight = Math.min(1, (t - startsAt) / .16, inMotionAtSnap ? 1 : (endsAt - t) / .18);
+          if (dist(a,b) > 1e-6) headings[move.playerId] = angle(a,b) * weight;
+        }
+      } else if(edge) Object.assign(headings,edge.headings(t));
       return { positions: now, headings, ...run?.exchange(t, now, headings), ...pass?.possession(t,now) };
     },
   };

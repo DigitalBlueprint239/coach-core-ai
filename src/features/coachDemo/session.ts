@@ -3,7 +3,7 @@ import {availability,freshDay,roles,students,type Role,type Day} from './practic
 import {levels,observations} from './training';
 import {validOversight} from './oversightState';
 import {validLogistics} from './logistics';
-import {validStaff} from './staffState';
+import {stationLog,validStaff} from './staffState';
 
 // This snapshot only supports the fictional walkthrough in this browser tab.
 // A different filename or schema starts a separate practice.
@@ -37,6 +37,7 @@ export function decode(raw:string):Snapshot|undefined{
           !['handoff','block','catch','tackle'].includes(a.rep))return;
       }
     }
+    if(!d.staff.stationLog)d.staff={...d.staff,stationLog:stationLog(d),stationReps:{}};
     return desk?{day:d,role,desk:cleanDesk(d,desk)}:{day:d,role};
   } catch {return;}
 }
@@ -50,11 +51,11 @@ export function restore():Snapshot{
 export function save(session:Snapshot){
   try{
     const value=JSON.stringify(session);
-    if(value.length>limit)throw Error();
+    if(!decode(value))return false;
     sessionStorage.setItem(key(),value);
     return true;
   }catch{
-    try{sessionStorage.removeItem(key());}catch{/* Browser storage is unavailable. */}
+    // A failed setItem must leave the last known good session available.
     return false;
   }
 }

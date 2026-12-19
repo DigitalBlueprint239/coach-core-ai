@@ -54,9 +54,13 @@ type FilmProps={
   rep:Rep;onAssign?:(moment?:number)=>void;onWatch?:()=>void;onCue?:(index:number)=>void;replay?:number;
   learner?:{prompt:React.ReactNode;retry:React.Ref<()=>void>};
 };
+// Whether the clip for this rep ships in this build. The review build ships none.
+export const filmAvailable=(rep:Rep)=>!!films[rep]?.src;
 export function GameFilm(props:FilmProps){
   // A new clip starts paused at its own poster, with no stale clock or playback errors.
-  if (!films[props.rep].src) return <article className="game-film">
+  // The learner prompt (prior feedback, acknowledgment or a paused notice) stays visible.
+  if (!filmAvailable(props.rep)) return <article className="game-film">
+    {props.learner?.prompt}
     <h2>{films[props.rep].name}</h2>
     <p>Sample film is unavailable in this review build. Playback and film assignments require approved footage.</p>
     <FilmCredit rep={props.rep} showTeams/>

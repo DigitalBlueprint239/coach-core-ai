@@ -1,8 +1,13 @@
+import { fiveStudyNames } from './fiveStudy';
+import {isCustomRun} from './customRunIdentity';
+import {gapKind} from './gapIdentity';
 // Read the current drawing, including a saved revision opened without any editor
 // events. Free text is never evidence that a route, coverage or assignment exists.
 import type { PlayFinding } from './checksV4';
 import { PASS_CONCEPTS } from './content/concepts.pass';
+import { motionIssues } from './preSnapPath';
 import { installedRead } from './passInstall';
+import { passFrontIssue } from './passFront';
 import { alignDefense } from './defense';
 import { slotsFor, strengthOf } from './formations';
 import { FIELD_PROFILES, formationOf, LIMITS, type AssignmentV4, type PlayDocV4, type PlayPlayerV4 } from './playDocumentV4';
@@ -39,12 +44,15 @@ export function drawingKey(play: PlayDocV4) {
     p.fieldProfileId, p.ruleProfileId, p.formation.personnel, p.ball.hash, p.concept?.id, p.concept?.family,
     rows(p.players.map(a => [a.id, a.role, a.onLine, a.at.x, a.at.y, ...(a.jerseyNumber === undefined ? [] : [a.jerseyNumber])])),
     p.defense?.coverageId, p.defense?.frontId,
+    ...(p.defense?.packageId ? [['defensive-call',p.defense.packageId]] : []),
+    ...(p.reaction ? [['reaction',p.reaction.kind,p.reaction.moverId,p.reaction.defenderId,p.reaction.partnerId]] : []),
     rows((p.defense?.defenders ?? []).map(d => [d.id, d.role, d.deep, d.at.x, d.at.y])),
     rows(p.assignments.filter(a => a.kind !== 'read').map(a => {
       if (a.kind === 'route') return [a.playerId, a.kind, a.template?.routeId, a.template?.side, a.template?.depth,
         a.template?.interpretation, a.points.map(point => [point.x, point.y])];
       if (a.kind === 'motion' && a.timing) return [a.playerId, a.kind, a.motion, a.endsAtPlayerId,
-        a.timing.startsAt, a.timing.endsAt, a.timing.inMotionAtSnap, a.timing.forwardAtSnap];
+        a.timing.startsAt, a.timing.endsAt, a.timing.inMotionAtSnap, a.timing.forwardAtSnap,
+        ...(a.path ? [a.path.map(point => [point.x, point.y])] : [])];
       return [a.playerId, a.kind, 'rule' in a ? a.rule : null];
     })),
     ...(p.staffOverrides ? [[p.staffOverrides.teamId, p.staffOverrides.jurisdictionId,
@@ -66,10 +74,11 @@ export function drawingKey(play: PlayDocV4) {
   return 'v1-' + [a,b].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
-function target(player: PlayPlayerV4, route: Route, key: string): Option {
+function target(player: PlayPlayerV4, route: Route, key: string, label?: string): Option {
   const side = player.at.x === 0 ? 'middle' : player.at.x < 0 ? 'left' : 'right';
   const name = describeAssignment(route);
-  return { id: player.id, role: player.role, name, side,
+  // Preserve step text for existing drafts. Display names come from the checked drawing.
+  return { id: player.id, role: player.role, name: label ?? name, side,
     step: {focus: 'Target ' + player.id + ' · ' + key, text: player.role + ' · ' + name} };
 }
 
@@ -91,9 +100,11 @@ export function selectedSteps(options: Option[], ids: string[]): ReadStep[] | un
 export function evaluateQuarterback(play: PlayDocV4, checks: PlayFinding[]): Quarterback {
   const routes = play.assignments.filter((a): a is Route => a.kind === 'route');
   const legacy = play.assignments.some(a => a.kind === 'read');
-  if (play.concept?.family === 'run' && play.concept.id === 'inside-zone@1') return EMPTY;
+  if (play.concept?.family === 'run' && (play.concept.id === 'inside-zone@1'||play.concept.id==='counter-gt@1'||gapKind(play)||isCustomRun(play))) return EMPTY;
   if (!routes.length && !play.read.length && !legacy && play.concept?.family !== 'pass') return EMPTY;
   const review = (reason: string, options: Option[] = []): Quarterback => ({ ...EMPTY, kind: 'review', reason, options });
+  const frontProblem=passFrontIssue(play);
+  if(frontProblem)return review(frontProblem);
   if (play.unresolved.length || play.assignments.some(a => a.kind === 'run-track')) {
     return review('Resolve the unmatched or mixed run and pass assignments first.');
   }
@@ -111,14 +122,16 @@ export function evaluateQuarterback(play: PlayDocV4, checks: PlayFinding[]): Qua
   }
   const problem = checks.find(f => f.severity === 'error' || f.code === 'field.route-out-of-bounds' || f.code === 'rules.unknown-profile');
   if (problem) return review(problem.message);
-  if (play.assignments.some(a => a.kind === 'motion')) return review('Motion changes the release. Confirm the post-motion alignment before teaching this read.');
+  const movement = motionIssues(play)[0];
+  if (movement) return review(movement.message);
   const options: Option[] = [];
   const key = drawingKey(play);
+  const names = fiveStudyNames(play);
   for (const player of [...play.players].sort((a, b) => a.at.x - b.at.x)) {
     const route = routes.find(a => a.playerId === player.id);
     if (!route) continue;
     if (route.template && !knownShape(route)) return review(player.role + ' has an unverified route shape. Reapply the route or draw it by hand.');
-    const choice = target(player, route, key);
+    const choice = target(player, route, key, names?.get(player.id));
     if (choice.step.text.length > LIMITS.readChars || route.points.every(p => !p.x && !p.y)) {
       return review('Check the route points for ' + player.role + ' before setting the progression.');
     }
@@ -134,6 +147,8 @@ export function evaluateQuarterback(play: PlayDocV4, checks: PlayFinding[]): Qua
 
   if (play.read.some(step => step.focus.startsWith('Target ')))
     return review('The saved receiver order belongs to a different drawing. Confirm a new order.', options);
+  if (play.assignments.some(a => a.kind === 'motion'))
+    return review('Motion changes the release. Confirm the receiver order at the snap.', options);
   const example = !legacy && installedRead(play);
   if (example) return { ...example, kind: 'install', options, orderedIds: [] };
   if (play.install) return review('The saved concept does not fit the current routes or look. Check the drawing or set the progression.', options);

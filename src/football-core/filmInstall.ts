@@ -40,7 +40,7 @@ const back=rule('backside_gap_protection_rule','Who protects the backside?','O-L
 const pull=rule('mirror_puller_convention','When the call flips','O-LG O-RG','R001 R007',
   ['fixed_ol_positions','Keep guards on their sides','Mantener a los guardias en su lado'],
   ['traveling_puller_athlete','Same athlete travels to pull','El mismo jugador cambia de lado y sale']);
-const fit=rule('def_single_high_run_fit','Single-high run fit','D-DE-R D-LB-R D-LB-L D-FS D-S','S001 R001 R006',
+const fit=rule('def_single_high_run_fit','Single-high run fit','D-DE-R D-LB-R D-LB-M D-LB-L D-FS D-S','S001 R001 R006',
   ['uniform_box_force','Box the edge on both runs','Mantener el borde exterior'],
   ['split_counter_spill_vs_lead_lever','Spill Counter, lever Lead','Forzar Counter afuera y encerrar Lead'],
   ['uniform_spill_overlap','Spill and overlap','Forzar afuera y cubrir por encima']);
@@ -108,11 +108,12 @@ export const rulesByKind:Record<FilmKind,Rule[]>={
 // pass ID on an edited drawing is never enough to reattach the old answers.
 export function policyKind(concept:unknown,install:unknown):FilmKind|undefined {
   if(!object(concept))return;
+  if(concept.id==='counter-gt@1'&&concept.family==='run'&&install===undefined)return 'counter';
   if(concept.id==='inside-zone@1'&&concept.family==='run'&&install===undefined)return 'inside-zone';
   if(concept.id==='slant-flat'&&concept.family==='pass'&&object(install)&&
       install.id==='slant-flat'&&install.version===1)return 'slant-flat';
 }
-export const kindFor=(play:PlayDocV4)=>policyKind(play.concept,play.install);
+export const kindFor=(play:PlayDocV4)=>play.defense?.packageId?undefined:policyKind(play.concept,play.install);
 export function policyFrom(kind:FilmKind, choices:Record<string,string|null>):StaffInstallPolicy {
   const install_options:Record<string,FilmOption>={};
   for(const r of rulesByKind[kind])install_options[r.key]={selected:choices[r.key]??null};

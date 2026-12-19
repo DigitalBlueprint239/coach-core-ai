@@ -1,0 +1,22 @@
+.study-options{display:grid;gap:10px;min-width:0;border:1px solid #456173;background:#112b3a;color:#f3fbff;border-radius:12px;padding:14px;margin-block:10px;overflow-wrap:anywhere}
+.study-options p,.study-options small{color:#c3dbe8;margin:0;line-height:1.45}
+.study-options label{min-width:0;display:grid;gap:4px;font-weight:600;color:#eaf5fb}
+.study-options select,.study-options button{font-size:15px;min-height:44px;max-width:100%;border-radius:8px}
+.study-options select{color:#f4fbff;background:#152532;border:1px solid #67889e;padding:6px;width:100%}
+.study-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+.study-order{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.study-order strong{color:#ffdd78}.study-order button{min-width:44px}
+.study-options button:focus-visible,.study-options select:focus-visible{outline:3px solid #ffdc78;outline-offset:2px}
+
+.hub .study-options,.hub .study-options .study-order strong,.hub .study-options > strong,.hub .study-options .study-order span{color:#102b3b}
+.hub .study-options{background:#f1f7fb;border-color:#9aafc0}
+.hub .study-options p,.hub .study-options small,.hub .study-options label{color:#224356}
+.hub .study-options button:focus-visible,.hub .study-options select:focus-visible{outline-color:#0068ae}
+
+.study-windows{min-width:0;border-top:1px solid #92afc3}
+.study-windows summary{font-weight:700;cursor:pointer;padding:12px 0;min-height:44px}
+.study-windows summary:focus-visible{outline:3px solid #0068ae;outline-offset:2px}
+.study-windows ol{list-style:none;margin:5px 0;padding:0}
+.study-windows li{display:grid;grid-template-columns:4.4em 1fr;align-items:start;gap:4px;padding:8px 0;border-bottom:1px solid #adc5d5}
+.study-windows li span{font-variant-numeric:tabular-nums}
+.study-windows li:last-child{border:0}

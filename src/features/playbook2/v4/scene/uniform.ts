@@ -7,6 +7,7 @@ const offense = {
   TE: 87, X: 18, Z: 11, H: 81, Y: 83, F: 19,
 } satisfies Record<OffenseRole, number>;
 const defense = {
+  NICKEL: 24, JACK: 56, 'DT-W': 96, 'NG-S': 90, 'NG-W': 92,
   'DE-S': 94, 'DT-S': 97, NT: 99, 'DE-W': 91, SAM: 58, MIKE: 52, WILL: 54,
   'CB-S': 23, 'CB-W': 21, SS: 31, FS: 26,
 } satisfies Record<DefenderRole, number>;
@@ -19,7 +20,7 @@ export function syntheticNumber(role: string, attack: boolean): number | undefin
 }
 
 export function buildProfile(role: string) {
-  if (/^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|NT)$/.test(role)) return 'line';
-  if (/^(X|Z|H|F|Y|CB-S|CB-W|SS|FS)$/.test(role)) return 'light';
+  if (/^(LT|LG|C|RG|RT|DE-S|DE-W|DT-S|DT-W|NG-S|NG-W|NT)$/.test(role)) return 'line';
+  if (/^(X|Z|H|F|Y|CB-S|CB-W|SS|FS|NICKEL)$/.test(role)) return 'light';
   return 'regular';
 }

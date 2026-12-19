@@ -1,0 +1,18 @@
+.ccr .ccr-head .ccr-prepare {
+  color:#92f2e4;
+  background:#0d383b;
+  border-color:#4ba69d;
+}
+.ccr .ccr-lesson-controls {
+  grid-column:1/-1;
+  background:#12283b;
+  border-left:3px solid #65d6c6;
+}
+.ccr .ccr-lesson-controls label+label {margin-top:10px}
+.ccr .ccr-lesson-controls button {width:100%;margin-right:0}
+.ccr .ccr-lesson-controls [role=alert] {color:#ffbe8f}
+.ccr .study-panel .ccr-draft-note {color:#fff}
+@media(max-width:640px){
+  .ccr.ccr-simple .ccr-head:has(.ccr-prepare) button {padding-inline:5px}
+  .ccr .study-panel .ccr-lesson-controls {padding:12px}
+}

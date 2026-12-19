@@ -1,4 +1,5 @@
 import type { PlayDocV4, Yards } from '../../../../football-core';
+import { gapKind } from '../../../../football-core/gapIdentity';
 import { FIELD_PROFILES } from '../../../../football-core/playDocumentV4';
 
 import type { TeachingMotion } from '../../../../football-core/teachingMotion';
@@ -49,8 +50,9 @@ export function sheetBounds(frame: Pick<Frame, 'play'|'paths'|'model'|'isolate'|
   if (isolate && isolate.offense.size > 0 && isolate.offense.size < play.players.length) {
     const focus = [
       ...(model?.finish && isolate.showBall ? [model.finish.spot] : []),
-      ...play.players.filter(p => isolate.offense.has(p.id)).flatMap(p => [p.at, ...(paths[p.id] ?? [])]),
-      ...(play.defense?.defenders ?? []).filter(d => isolate.defense.has(d.id)).map(d => d.at),
+      ...play.players.filter(p => isolate.offense.has(p.id)).flatMap(p => [p.at, ...(paths[p.id] ?? []), ...(model?.preSnap?.trails[p.id] ?? [])]),
+      ...(play.defense?.defenders ?? []).filter(d => isolate.defense.has(d.id))
+        .flatMap(d => [d.at, ...(model?.preSnap?.reaction?.trails[d.id] ?? [])]),
     ];
     if (focus.length) {
       const xs = focus.map(p => p.x), ys = focus.map(p => p.y);
@@ -93,6 +95,8 @@ function anchors({ play, paths, model }: Pick<Frame, 'play'|'paths'|'model'>) {
     ...play.players.map(p => p.at),
     ...(play.defense?.defenders.map(p => p.at) ?? []),
     ...Object.values(paths).flat(),
+    ...Object.values(model?.preSnap?.trails ?? {}).flat(),
+    ...Object.values(model?.preSnap?.reaction?.trails ?? {}).flat(),
     ...finishBounds(model),
     { x: 0, y: 0 },
   ];
@@ -116,7 +120,13 @@ export function preset(frame: Frame, aspect: number): Shot {
       elevation:radians(frame.camera==='end'?29:kind==='tackle'?11:10),fov:35,radius};
   }
   if ((camera === 'broadcast' || camera === 'contact') && frame.model?.finish) {
-    return broadcast(frame.model,frame.model.finish,frame.time,aspect,camera === 'contact');
+    const live=broadcast(frame.model,frame.model.finish,frame.time,aspect,camera === 'contact');
+    if (camera==='broadcast' && frame.model.preSnap && frame.time < .55) {
+      // Hold the whole formation in view until the last mover reaches the snap spot.
+      const wide=preset({...frame,camera:'coach',box:false},aspect);
+      return blend(wide,live,clamp(frame.time/.55,0,1));
+    }
+    return live;
   }
   const qb = eyePlayer(play);
   if (camera === 'qb' && qb) {
@@ -161,13 +171,16 @@ export function preset(frame: Frame, aspect: number): Shot {
   if (camera === 'exchange' && qb && back && frame.motion?.football) {
     const passer = positions[qb.id] ?? qb.at;
     const runner = positions[back.id] ?? back.at;
+    // Under center, the QB and back separate across the field at the
+    // exchange. A sideline lens would put the near player over the ball.
+    const underCenter = !!gapKind(play);
     const direction = qb.at.x >= back.at.x ? 1 : -1;
     const separation = Math.hypot(passer.x - runner.x, passer.y - runner.y);
     const wide = Math.max(0, separation - 1.2);
     const span = Math.max(1, 1.56 / aspect);
     return {
       x: (passer.x + runner.x) * .5, y: 1, z: -(passer.y + runner.y) * .5,
-      yaw: radians(104) * direction, elevation: radians(16 + Math.min(wide * 4, 15)),
+      yaw: underCenter ? 0 : radians(104) * direction, elevation: radians((underCenter ? 24 : 16) + Math.min(wide * 4, 15)),
       radius: (4.5 + wide * .86) * span, fov: 36,
     };
   }
@@ -184,7 +197,12 @@ export function preset(frame: Frame, aspect: number): Shot {
         const k = u*u*(3-2*u);
         target = {x:mix(target.x,end.x,k),y:mix(target.y,end.y,k)};
       }
-      return { x: target ? (at.x + target.x) / 2 : at.x, y: .88, z: -(at.y + (target?.y ?? 1)) / 2,
+      // A pulling guard may start several yards away from his target. Follow
+      // his departure before centering the contact instead of framing empty turf.
+      const distance=target?Math.hypot(target.x-at.x,target.y-at.y):0;
+      const proximity=gapKind(play)?clamp((5-distance)/2.5,0,1):1;
+      const blend=.5*proximity*proximity*(3-2*proximity);
+      return { x: target ? mix(at.x,target.x,blend) : at.x, y: .88, z: -(target ? mix(at.y,target.y,blend) : (at.y+1)/2),
         yaw: radians((mark?.at.x ?? who.at.x) > 0 ? -37 : 37), elevation: radians(28), radius: 5.8 * Math.max(1, 1.3 / aspect), fov: 41 };
     }
   }

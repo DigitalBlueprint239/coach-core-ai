@@ -1,0 +1,30 @@
+.draft-editor .draft-yard {display:grid;gap:4px;min-width:0;align-content:start}
+.draft-editor .draft-yard>div {display:grid;grid-template-columns:44px minmax(0,1fr) 44px}
+.draft-editor .draft-yard :is(button,input) {padding-inline:1px;border-radius:0;text-align:center;min-width:0}
+.draft-editor .draft-yard button:first-child {border-radius:8px 0 0 8px}
+.draft-editor .draft-yard button:last-child {border-radius:0 8px 8px 0}
+.draft-editor .draft-yard input {appearance:textfield;border-inline:none}
+.draft-editor .draft-yard input::-webkit-inner-spin-button,
+.draft-editor .draft-yard input::-webkit-outer-spin-button {-webkit-appearance:none;margin:0}
+.draft-editor .draft-yard :focus-visible {position:relative;z-index:1}
+.draft-editor .draft-yard small {color:#844000}
+.draft-editor .draft-quick {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.draft-editor .draft-quick button {font-size:13px;padding-inline:4px}
+.draft-editor .draft-quick button[aria-pressed=true] {color:white;background:#075e5e;border-color:#075e5e}
+.draft-editor .draft-quick button[aria-pressed=true]:hover {color:white;background:#064e4d}
+.draft-editor button.draft-jump {margin-left:6px;border:0;background:none;color:#075e5e;text-decoration:underline}
+.draft-editor .draft-settings {container-type:inline-size}
+@container (max-width:305px) {
+  .draft-editor .draft-yard {grid-column:1 / -1;grid-template-columns:minmax(0,1fr) 155px;align-items:center}
+  .draft-editor .draft-yard small {grid-column:1 / -1}
+  .draft-editor .draft-route {grid-column:1 / -1}
+}
+@media (max-width:840px){
+  .draft-editor .draft-install-actions {display:grid;grid-template-columns:.8fr 1.2fr 1fr;gap:6px}
+  .draft-editor .draft-install-actions>div {grid-column:1 / -1}
+  .draft-editor .draft-install-actions>button {padding:7px 4px;min-width:0;font-size:13px}
+  .draft-editor .draft-install-actions>button svg {display:none}
+}
+@media(max-height:540px){
+  .draft-editor .draft-foot>div {max-height:68px;overflow:auto}
+}

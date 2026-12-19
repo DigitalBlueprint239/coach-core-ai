@@ -4,21 +4,27 @@ import { RULE_NODES } from '../../../football-core/ruleNode';
 import { useInstall } from './useInstall';
 import './installNotice.css';
 
-export function InstallNotice({play, readOnly = false}: {play:PlayDocV4; readOnly?:boolean}) {
+export function InstallNotice({play, readOnly = false, readEditor = false, onDecision}: {play:PlayDocV4; readOnly?:boolean; readEditor?:boolean; onDecision?:()=>void}) {
   const {check, staff, paused, answer, reconsider, damaged} = useInstall(play);
   const [failed, setFailed] = useState(false);
   if (check.weakest === 'rejected') return <p role="status">This look is unavailable.</p>;
   const decisions = Object.entries(staff.decisions);
   if (readOnly) return check.findings.length ? <p role="status">Coach review needed before the next step.</p> : null;
-  if (!check.findings.length && !decisions.length) return null;
+  // In the editor the QB panel already explains this gate and provides its controls.
+  const visible = check.findings.filter(f => !readEditor || f.gate !== 'G-read-cleared' || f.options?.length);
+  if (!visible.length && !decisions.length) return null;
   return <section className="cc-install" aria-label="Coach decisions">
-    {check.findings.length > 0 && <>
+    {visible.length > 0 && <>
       <strong>{paused('3d') ? 'Before you run this play' : 'Before you teach this play'}</strong>
-      {check.findings.map((finding, i) => <div key={finding.gate + i}>
+      {visible.map((finding, i) => <div key={finding.gate + i}>
         <p>{finding.message}</p>
-        <b>{finding.question}</b>
+        <b tabIndex={onDecision?-1:undefined} data-before-run={onDecision&&finding.pauses.includes('3d')?'true':undefined}>{finding.question}</b>
         {finding.options?.map(option => <button type="button" key={option}
-          disabled={damaged} onClick={() => setFailed(!answer(finding, option))}>{option}</button>)}
+          disabled={damaged} onClick={() => {
+            const saved=answer(finding, option);
+            setFailed(!saved);
+            if(saved)onDecision?.();
+          }}>{option}</button>)}
       </div>)}
       <small>Keep editing in 2D. Answers apply to this team and competition in this browser.</small>
     </>}

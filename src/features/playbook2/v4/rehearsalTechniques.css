@@ -1,0 +1,7 @@
+.ccr-sheet [data-technique] text {
+  paint-order:stroke fill;
+  stroke:#102942;
+  stroke-width:2px;
+}
+.ccr .ccr-dl-view button {min-height:44px}
+.ccr .ccr-dl-view [role=status]:empty {margin:0}
